@@ -257,6 +257,11 @@ div.absolute.inset-0 {
   background: #e5e7eb;
 }
 
+#cv-preview .cv-page-content-window {
+  position: absolute;
+  overflow: hidden;
+}
+
 #cv-preview .cv-page-sheet {
   position: relative;
   flex: none;

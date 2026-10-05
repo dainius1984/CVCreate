@@ -41,7 +41,8 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
     const updatePageBreaks = () => {
       const content = contentRef.current;
       if (!content) return;
-      const protectedRanges = getProtectedPageRanges(content);
+      const previewScaleY = content.getBoundingClientRect().height / Math.max(1, content.offsetHeight);
+      const protectedRanges = getProtectedPageRanges(content, 1 / Math.max(previewScaleY, Number.EPSILON));
 
       const cssToPt = PDF_CONTENT_WIDTH_PT / content.clientWidth;
       const pageContentHeight = PDF_CONTENT_HEIGHT_PT / cssToPt;
@@ -67,22 +68,36 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
     const pageBounds = [0, ...pageBreaks, source.scrollHeight];
 
     for (let index = 0; index < pageBounds.length - 1; index++) {
+      const sourceStart = pageBounds[index];
+      const sourceEnd = pageBounds[index + 1];
+      const pageContentHeight = Math.min(
+        A4_HEIGHT_PX - MARGIN_PX * 2,
+        Math.max(0, sourceEnd - sourceStart)
+      );
       const page = document.createElement('div');
       page.className = 'cv-page-sheet';
       page.setAttribute('role', 'group');
       page.setAttribute('aria-label', language === 'pl' ? `Strona ${index + 1}` : `Page ${index + 1}`);
 
+      const viewport = document.createElement('div');
+      viewport.className = 'cv-page-content-window';
+      viewport.style.left = `${MARGIN_PX}px`;
+      viewport.style.top = `${MARGIN_PX}px`;
+      viewport.style.width = `${A4_WIDTH_PX - MARGIN_PX * 2}px`;
+      viewport.style.height = `${pageContentHeight}px`;
+
       const clone = source.cloneNode(true);
       clone.removeAttribute('data-cv-content');
       clone.classList.remove('cv-source-content');
       clone.style.position = 'absolute';
-      clone.style.left = `${MARGIN_PX}px`;
-      clone.style.top = `${MARGIN_PX - pageBounds[index]}px`;
+      clone.style.left = '0';
+      clone.style.top = `${-sourceStart}px`;
       clone.style.width = `${A4_WIDTH_PX - MARGIN_PX * 2}px`;
       clone.style.paddingBottom = '16px';
       clone.style.visibility = 'visible';
       clone.style.pointerEvents = 'auto';
-      page.appendChild(clone);
+      viewport.appendChild(clone);
+      page.appendChild(viewport);
 
       const pageNumber = document.createElement('span');
       pageNumber.className = 'cv-page-number';
