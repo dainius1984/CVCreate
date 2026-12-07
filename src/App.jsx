@@ -52,7 +52,7 @@ const AppContent = () => {
     handleRemoveSkillSection,
     handleMoveSkillSection,
     importCVData,
-    mergeCVData,
+    importPastedCV,
   } = useCVData();
 
   const sectionOrder = cvData.sectionOrder || ['summary', 'education', 'experience', 'skills'];
@@ -406,6 +406,7 @@ const AppContent = () => {
         handleMoveSkillSection={handleMoveSkillSection}
         handlePdfExport={handlePdfExport}
         importCVData={importCVData}
+        importPastedCV={importPastedCV}
       />
       <PreviewContainer
         cvData={cvData}

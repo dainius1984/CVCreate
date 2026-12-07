@@ -4,6 +4,7 @@ import CVForm from '../assets/CVForm.jsx';
 import SaveAsPdfButton from '../assets/SaveAsPdfButton.jsx';
 import ExportJsonButton from '../assets/ExportJsonButton.jsx';
 import ImportJsonButton from '../assets/ImportJsonButton.jsx';
+import PasteCVImport from './PasteCVImport.jsx';
 
 const CVBuilderLayout = ({ 
   cvData, 
@@ -26,6 +27,7 @@ const CVBuilderLayout = ({
   handleMoveSkillSection,
   handlePdfExport, 
   importCVData,
+  importPastedCV,
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const formPanelRef = useRef(null);
@@ -181,6 +183,7 @@ const CVBuilderLayout = ({
           <SaveAsPdfButton onClick={handlePdfExport} />
           <ExportJsonButton data={cvData} fileName={`${cvData.name.replace(/\s/g, '_') || 'cv'}_data.json`} />
           <ImportJsonButton onImport={importCVData} />
+          <PasteCVImport language={language} onImport={importPastedCV} />
         </div>
       </div>
     </div>

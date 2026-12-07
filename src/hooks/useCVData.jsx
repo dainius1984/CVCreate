@@ -257,8 +257,40 @@ export const useCVData = () => {
     });
   };
 
-  const mergeCVData = (data) => {
-    setCvData(prev => ({ ...prev, ...data }));
+  const importPastedCV = (fields, replace) => {
+    const hasText = (value) => String(value ?? '').trim().length > 0;
+    setCvData(prev => {
+      if (replace) {
+        return {
+          ...initialCVData,
+          summary: '',
+          education: [],
+          sectionOrder: prev.sectionOrder,
+          ...fields,
+          skills: { ...initialCVData.skills, ...fields.skills },
+        };
+      }
+
+      const next = { ...prev, skills: { ...prev.skills } };
+      for (const key of ['name', 'title', 'email', 'phone', 'summary']) {
+        if (fields[key] && (!hasText(prev[key]) || prev[key] === initialCVData[key])) next[key] = fields[key];
+      }
+      for (const key of ['experience', 'education']) {
+        const hasContent = prev[key]?.some(entry => Object.entries(entry).some(([field, value]) => {
+          if (Array.isArray(value)) return value.some(hasText);
+          return hasText(value) && value !== initialCVData[key][0]?.[field];
+        }));
+        if (fields[key] && !hasContent) next[key] = fields[key];
+      }
+      for (const key of ['technical', 'soft', 'languages']) {
+        if (fields.skills?.[key] && !hasText(prev.skills?.[key])) {
+          next.skills[key] = fields.skills[key];
+          next.skills.order ??= initialCVData.skills.order;
+          if (!next.skills.order.includes(key)) next.skills.order = [...next.skills.order, key];
+        }
+      }
+      return next;
+    });
   };
 
   return {
@@ -278,6 +310,6 @@ export const useCVData = () => {
     handleRemoveSkillSection,
     handleMoveSkillSection,
     importCVData,
-    mergeCVData,
+    importPastedCV,
   };
 };
