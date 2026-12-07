@@ -5,6 +5,9 @@ const RightCloudDrawer = ({
   authUser,
   authLoading,
   cloudLoading,
+  cloudAction,
+  deletingCVId,
+  changedCV,
   cloudError,
   savedCVs,
   selectedCloudCVId,
@@ -78,6 +81,9 @@ const RightCloudDrawer = ({
             user={authUser}
             authLoading={authLoading}
             cloudLoading={cloudLoading}
+            cloudAction={cloudAction}
+            deletingCVId={deletingCVId}
+            changedCV={changedCV}
             cloudError={cloudError}
             savedCVs={savedCVs}
             selectedCVId={selectedCloudCVId}

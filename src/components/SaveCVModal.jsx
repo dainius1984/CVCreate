@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-const SaveCVModal = ({ open, mode, initialValues, loading, onClose, onSubmit }) => {
+const SaveCVModal = ({ open, mode, initialValues, loading, error, onClose, onSubmit }) => {
   const [positionName, setPositionName] = useState('');
   const [jobUrl, setJobUrl] = useState('');
   const [jobDescription, setJobDescription] = useState('');
@@ -33,6 +33,7 @@ const SaveCVModal = ({ open, mode, initialValues, loading, onClose, onSubmit }) 
           <button
             type="button"
             onClick={onClose}
+            disabled={loading}
             className="px-2 py-1 rounded bg-gray-100 text-gray-600 hover:bg-gray-200"
           >
             Close
@@ -72,10 +73,13 @@ const SaveCVModal = ({ open, mode, initialValues, loading, onClose, onSubmit }) 
           />
         </label>
 
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
+            disabled={loading}
             className="px-4 py-2 rounded bg-gray-200 text-gray-800 hover:bg-gray-300"
           >
             Cancel

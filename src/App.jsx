@@ -9,15 +9,21 @@ import AuthScreen from './components/AuthScreen.jsx';
 import SaveCVModal from './components/SaveCVModal.jsx';
 import RightCloudDrawer from './components/RightCloudDrawer.jsx';
 
+const cvListColumns = 'id, title, language, position_name, job_url, job_description, updated_at, created_at';
+
 // Main App component
 const AppContent = () => {
   const cvRef = useRef(null);
+  const activeUserId = useRef(null);
   const { language } = useLanguage();
   const [selectedElement, setSelectedElement] = useState(null);
   const [appearance, setAppearance] = useState({ fontScale: 1, sectionSpacing: 16 });
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudAction, setCloudAction] = useState(null);
+  const cloudLoading = cloudAction !== null;
+  const [deletingCVId, setDeletingCVId] = useState(null);
+  const [changedCV, setChangedCV] = useState(null);
   const [cloudError, setCloudError] = useState('');
   const [savedCVs, setSavedCVs] = useState([]);
   const [selectedCloudCVId, setSelectedCloudCVId] = useState(null);
@@ -54,55 +60,64 @@ const AppContent = () => {
 
   const handlePdfExport = () => CVPdfExporter.exportToPdf(cvRef.current, cvData, language);
 
-  const loadSavedCVs = async (userId) => {
-    if (!supabase || !userId) return;
-    const { data, error } = await supabase
-      .from('cvs')
-      .select('id, title, language, position_name, job_url, job_description, updated_at, created_at')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false });
+  const userId = authUser?.id;
 
-    if (error) {
-      setCloudError(error.message);
-      return;
-    }
-    setSavedCVs(data || []);
-    if (!selectedCloudCVId && data && data.length > 0) {
-      setSelectedCloudCVId(data[0].id);
-    }
-  };
+  useEffect(() => {
+    if (!supabase || !userId) return;
+
+    let active = true;
+    setCloudAction('list');
+    const loadSavedCVs = async () => {
+      const { data, error } = await supabase
+        .from('cvs')
+        .select(cvListColumns)
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false });
+
+      if (!active) return;
+      setCloudAction(null);
+      if (error) {
+        setCloudError(error.message);
+        return;
+      }
+      setSavedCVs(data || []);
+      setSelectedCloudCVId(data?.[0]?.id ?? null);
+    };
+    loadSavedCVs();
+
+    return () => { active = false; };
+  }, [userId]);
 
   useEffect(() => {
     if (!supabase) return;
 
-    let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      const user = data.session?.user ?? null;
-      setAuthUser(user);
-      if (user?.id) {
-        setGuestMode(false);
-        loadSavedCVs(user.id);
-      }
-    });
-
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const user = session?.user ?? null;
-      setAuthUser(user);
-      if (user?.id) {
-        setGuestMode(false);
-        loadSavedCVs(user.id);
-      } else {
+      const nextUserId = user?.id ?? null;
+      if (activeUserId.current !== nextUserId) {
+        activeUserId.current = nextUserId;
         setSavedCVs([]);
         setSelectedCloudCVId(null);
+        setChangedCV(null);
+        setDeletingCVId(null);
+        setCloudAction(null);
+        setCloudError('');
+        setSaveModalOpen(false);
+      }
+      setAuthUser(user);
+      if (user) {
+        setGuestMode(false);
       }
     });
 
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
+    return () => listener.subscription.unsubscribe();
   }, []);
+
+  const showSavedCV = (item) => {
+    setSavedCVs((items) => [item, ...items.filter(({ id }) => id !== item.id)]);
+    setChangedCV(item);
+    setSelectedCloudCVId(item.id);
+  };
 
   const onEmailLogin = async (prefilledEmail = '') => {
     if (!supabase) return;
@@ -159,6 +174,8 @@ const AppContent = () => {
   };
 
   const openSaveModal = (mode) => {
+    if (cloudLoading) return;
+    setCloudError('');
     const basePosition = cvData.title?.trim() || cvData.name?.trim() || '';
     if (mode === 'update') {
       setSaveInitialValues(getSelectedCVMeta());
@@ -182,8 +199,8 @@ const AppContent = () => {
   };
 
   const saveCurrentCVWithMeta = async ({ positionName, jobUrl, jobDescription }) => {
-    if (!supabase || !authUser) return;
-    setCloudLoading(true);
+    if (!supabase || !authUser || cloudLoading) return;
+    setCloudAction('save');
     setCloudError('');
 
     const resolvedPosition = positionName || cvData.title?.trim() || cvData.name?.trim() || 'My CV';
@@ -197,18 +214,21 @@ const AppContent = () => {
       updated_at: new Date().toISOString(),
     };
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('cvs')
       .update(payload)
       .eq('id', selectedCloudCVId)
-      .eq('user_id', authUser.id);
-    setCloudLoading(false);
+      .eq('user_id', authUser.id)
+      .select(cvListColumns)
+      .single();
+    if (activeUserId.current !== authUser.id) return;
+    setCloudAction(null);
     if (error) {
       setCloudError(error.message);
       return;
     }
     setSaveModalOpen(false);
-    loadSavedCVs(authUser.id);
+    showSavedCV(data);
   };
 
   const onSaveAsNewCloudCV = () => {
@@ -216,8 +236,8 @@ const AppContent = () => {
   };
 
   const saveAsNewCloudCVWithMeta = async ({ positionName, jobUrl, jobDescription }) => {
-    if (!supabase || !authUser) return;
-    setCloudLoading(true);
+    if (!supabase || !authUser || cloudLoading) return;
+    setCloudAction('save');
     setCloudError('');
     const resolvedPosition = positionName || cvData.title?.trim() || cvData.name?.trim() || 'My CV';
     const payload = {
@@ -230,22 +250,20 @@ const AppContent = () => {
       cv_data: cvData,
       updated_at: new Date().toISOString(),
     };
-    const { data, error } = await supabase.from('cvs').insert(payload).select('id').single();
-    setCloudLoading(false);
+    const { data, error } = await supabase.from('cvs').insert(payload).select(cvListColumns).single();
+    if (activeUserId.current !== authUser.id) return;
+    setCloudAction(null);
     if (error) {
       setCloudError(error.message);
       return;
     }
     setSaveModalOpen(false);
-    if (data?.id) {
-      setSelectedCloudCVId(data.id);
-    }
-    loadSavedCVs(authUser.id);
+    showSavedCV(data);
   };
 
   const onLoadCloudCV = async (cvId) => {
-    if (!supabase || !authUser) return;
-    setCloudLoading(true);
+    if (!supabase || !authUser || cloudLoading) return;
+    setCloudAction('open');
     setCloudError('');
     const { data, error } = await supabase
       .from('cvs')
@@ -253,7 +271,8 @@ const AppContent = () => {
       .eq('id', cvId)
       .eq('user_id', authUser.id)
       .single();
-    setCloudLoading(false);
+    if (activeUserId.current !== authUser.id) return;
+    setCloudAction(null);
     if (error) {
       setCloudError(error.message);
       return;
@@ -265,28 +284,36 @@ const AppContent = () => {
   };
 
   const onDeleteCloudCV = async (cvId) => {
-    if (!supabase || !authUser) return;
-    setCloudLoading(true);
+    if (!supabase || !authUser || cloudLoading) return;
+    setCloudAction('delete');
     setCloudError('');
+    setDeletingCVId(cvId);
+    // Let the card finish collapsing if the server responds first.
+    const transition = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? Promise.resolve()
+      : new Promise((resolve) => window.setTimeout(resolve, 220));
     const { error } = await supabase
       .from('cvs')
       .delete()
       .eq('id', cvId)
       .eq('user_id', authUser.id);
-    setCloudLoading(false);
+
+    if (activeUserId.current !== authUser.id) return;
     if (error) {
       setCloudError(error.message);
-      return;
+    } else {
+      await transition;
+      if (activeUserId.current !== authUser.id) return;
+      setSavedCVs((items) => items.filter(({ id }) => id !== cvId));
+      setSelectedCloudCVId((selectedId) => selectedId === cvId ? null : selectedId);
     }
-    if (selectedCloudCVId === cvId) {
-      setSelectedCloudCVId(null);
-    }
-    loadSavedCVs(authUser.id);
+    setDeletingCVId(null);
+    setCloudAction(null);
   };
 
   const onDuplicateCloudCV = async (cvId) => {
-    if (!supabase || !authUser) return;
-    setCloudLoading(true);
+    if (!supabase || !authUser || cloudLoading) return;
+    setCloudAction('duplicate');
     setCloudError('');
     const { data, error } = await supabase
       .from('cvs')
@@ -294,8 +321,9 @@ const AppContent = () => {
       .eq('id', cvId)
       .eq('user_id', authUser.id)
       .single();
+    if (activeUserId.current !== authUser.id) return;
     if (error) {
-      setCloudLoading(false);
+      setCloudAction(null);
       setCloudError(error.message);
       return;
     }
@@ -312,17 +340,15 @@ const AppContent = () => {
     const { data: inserted, error: insertError } = await supabase
       .from('cvs')
       .insert(insertPayload)
-      .select('id')
+      .select(cvListColumns)
       .single();
-    setCloudLoading(false);
+    if (activeUserId.current !== authUser.id) return;
+    setCloudAction(null);
     if (insertError) {
       setCloudError(insertError.message);
       return;
     }
-    if (inserted?.id) {
-      setSelectedCloudCVId(inserted.id);
-    }
-    loadSavedCVs(authUser.id);
+    showSavedCV(inserted);
   };
 
   if (!authUser && !guestMode) {
@@ -353,7 +379,8 @@ const AppContent = () => {
         open={saveModalOpen}
         mode={saveMode}
         initialValues={saveInitialValues}
-        loading={cloudLoading}
+        loading={cloudAction === 'save'}
+        error={cloudError}
         onClose={() => setSaveModalOpen(false)}
         onSubmit={handleModalSubmit}
       />
@@ -392,6 +419,9 @@ const AppContent = () => {
         authUser={authUser}
         authLoading={authLoading}
         cloudLoading={cloudLoading}
+        cloudAction={cloudAction}
+        deletingCVId={deletingCVId}
+        changedCV={changedCV}
         cloudError={cloudError}
         savedCVs={savedCVs}
         selectedCloudCVId={selectedCloudCVId}
