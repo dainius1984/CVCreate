@@ -7,46 +7,19 @@ import { formatResponsibility } from './formatResponsibility.js';
 export class CVPdfExporter {
   static async exportToPdf(cvElement, cvData, language = 'pl') {
     const t = (key) => translations[language]?.[key] || key;
+    const fileName = `${String(cvData.name ?? '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
     try {
       console.log('PDF Export - Starting PDF generation with html2canvas for Unicode support');
       
       // Use html2canvas to capture CV preview - this ensures Polish characters work correctly
-      const previewElement = document.getElementById('cv-preview');
+      const previewElement = cvElement;
       
       if (previewElement) {
-        let renderedPages = [...previewElement.querySelectorAll('img[data-cv-page]')];
-        for (let attempt = 0; renderedPages.length === 0 && attempt < 60; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 100));
-          renderedPages = [...previewElement.querySelectorAll('img[data-cv-page]')];
-        }
-
-        if (renderedPages.length > 0) {
-          const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
-          const pageWidthPt = pdf.internal.pageSize.getWidth();
-          const pageHeightPt = pdf.internal.pageSize.getHeight();
-
-          for (let index = 0; index < renderedPages.length; index++) {
-            if (index > 0) pdf.addPage();
-            pdf.addImage(renderedPages[index].src, 'PNG', 0, 0, pageWidthPt, pageHeightPt, undefined, 'FAST');
-          }
-
-          const fileName = `${cvData.name.replace(/[^a-zA-Z0-9\s]/g, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
-          pdf.save(fileName);
-          console.log('PDF generated from the shared A4 preview pages');
-          return;
-        }
-
         try {
           console.log('Capturing CV preview with html2canvas');
-          
-          // Add exporting class to hide guides and apply page break styles
-          previewElement.classList.add('exporting');
-          
-          // Wait for styles to apply
-          await new Promise(resolve => setTimeout(resolve, 200));
-          
-          const contentElement = previewElement.querySelector('[data-cv-content]');
-          const canvas = await html2canvas(contentElement || previewElement, {
+
+          const contentElement = previewElement.querySelector('[data-cv-content]') || previewElement;
+          const canvas = await html2canvas(contentElement, {
             scale: 2,
             useCORS: true,
             logging: false,
@@ -54,10 +27,10 @@ export class CVPdfExporter {
             allowTaint: false,
             windowWidth: previewElement.scrollWidth,
             windowHeight: previewElement.scrollHeight,
+            onclone: (_document, clonedContent) => {
+              clonedContent.closest('#cv-preview')?.classList.add('exporting');
+            },
           });
-          
-          // Remove exporting class
-          previewElement.classList.remove('exporting');
           
           if (canvas && canvas.width > 0 && canvas.height > 0) {
             // Create PDF instance
@@ -144,18 +117,11 @@ export class CVPdfExporter {
             }
 
             if (pageIndex > 0) {
-              const fileName = `${cvData.name.replace(/[^a-zA-Z0-9\s]/g, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
-              pdf.save(fileName);
-
-              console.log('PDF generated successfully with html2canvas (Polish characters supported, with page margins)');
-              return;
+              return { blob: pdf.output('blob'), fileName };
             }
           }
         } catch (error) {
           console.error('html2canvas error:', error);
-          if (previewElement) {
-            previewElement.classList.remove('exporting');
-          }
         }
       }
       
@@ -707,14 +673,10 @@ export class CVPdfExporter {
         }
       }
 
-      // Save the PDF
-      const fileName = `${cvData.name.replace(/[^a-zA-Z0-9\s]/g, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
-      pdf.save(fileName);
-      
-      console.log('PDF generated successfully with text content');
+      return { blob: pdf.output('blob'), fileName };
 
     } catch (error) {
-      console.error('Failed to generate PDF:', error);
+      throw new Error('Failed to generate PDF', { cause: error });
     }
   }
 }
