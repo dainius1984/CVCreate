@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { isCVDefaultActive } from '../utils/cvDefaults.js';
 
 const DEFAULT_SECTION_ORDER = ['summary', 'education', 'experience', 'skills'];
 
@@ -33,9 +34,9 @@ function createCV(defaults) {
   if (!defaults) return initialCVData;
   const next = { ...initialCVData, name: '', phone: '', email: '', photoUrl: '', education: [] };
   for (const key of ['name', 'phone', 'email', 'photoUrl']) {
-    if (defaults.enabled?.[key] && defaults[key]) next[key] = defaults[key];
+    if (isCVDefaultActive(defaults, key) && defaults[key]) next[key] = defaults[key];
   }
-  if (defaults.enabled?.education && defaults.education?.length) {
+  if (isCVDefaultActive(defaults, 'education') && defaults.education?.length) {
     next.education = defaults.education.map(entry => ({ ...entry }));
   }
   return next;

@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
+import { isCVDefaultActive } from '../utils/cvDefaults.js';
 
 const emptyEducation = { degree: '', university: '', cityState: '', year: '' };
 const input = 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2';
@@ -41,12 +42,12 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
     dialog.current.showModal();
   };
   const change = (key, value) => setEdits(previous => ({ ...(previous ?? settings), [key]: value }));
-  const toggle = key => change('enabled', { ...draft.enabled, [key]: !draft.enabled?.[key] });
+  const toggle = key => change('enabled', { ...draft.enabled, [key]: !isCVDefaultActive(draft, key) });
   const renderSwitch = (key, label) => (
     <label className="flex items-center gap-2 text-sm text-gray-700">
       <input type="checkbox" role="switch" aria-label={pl ? `Używaj w nowych CV: ${label}` : `Use in new CVs: ${label}`}
-        checked={Boolean(draft.enabled?.[key])} onChange={() => toggle(key)} className="accent-blue-600" />
-      {draft.enabled?.[key] ? (pl ? 'Aktywne' : 'Active') : (pl ? 'Nieaktywne' : 'Inactive')}
+        checked={isCVDefaultActive(draft, key)} onChange={() => toggle(key)} className="accent-blue-600" />
+      {isCVDefaultActive(draft, key) ? (pl ? 'Aktywne' : 'Active') : (pl ? 'Nieaktywne' : 'Inactive')}
     </label>
   );
   const readPhoto = async (event) => {
@@ -95,7 +96,7 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
         className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 text-gray-800 shadow-xl backdrop:bg-black/50">
         <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
         <p className="mt-1 text-sm text-gray-600">
-          {pl ? 'Aktywne dane będą automatycznie uzupełniane w nowych CV.' : 'Active details are filled in automatically in new CVs.'}
+          {pl ? 'Zapisane dane uzupełnią nowe CV. Wyłącz pola, które chcesz pominąć.' : 'Saved details fill new CVs. Turn off any fields you want to skip.'}
         </p>
         {!settings && !loadError && (
           <p role="status" className="mt-4 text-sm text-gray-600">
