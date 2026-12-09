@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 const DEFAULT_SECTION_ORDER = ['summary', 'education', 'experience', 'skills'];
 
@@ -29,8 +29,23 @@ const initialCVData = {
   },
 };
 
+function createCV(defaults) {
+  if (!defaults) return initialCVData;
+  const next = { ...initialCVData, name: '', phone: '', email: '', photoUrl: '', education: [] };
+  for (const key of ['name', 'phone', 'email', 'photoUrl']) {
+    if (defaults.enabled?.[key] && defaults[key]) next[key] = defaults[key];
+  }
+  if (defaults.enabled?.education && defaults.education?.length) {
+    next.education = defaults.education.map(entry => ({ ...entry }));
+  }
+  return next;
+}
+
 export const useCVData = () => {
   const [cvData, setCvData] = useState(initialCVData);
+  const startCV = useCallback((defaults, onlyPristine = false) => {
+    setCvData(current => onlyPristine && current !== initialCVData ? current : createCV(defaults));
+  }, []);
 
   const setAtPath = (source, pathStr, nextValue) => {
     const parts = pathStr.split('.');
@@ -295,6 +310,7 @@ export const useCVData = () => {
 
   return {
     cvData,
+    startCV,
     handleDataChange,
     handleAddResponsibility,
     handleRemoveResponsibility,

@@ -28,6 +28,9 @@ const CVBuilderLayout = ({
   handlePdfExport, 
   importCVData,
   importPastedCV,
+  onStartNewCV,
+  newCVDisabled,
+  accountSettings,
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const formPanelRef = useRef(null);
@@ -125,6 +128,13 @@ const CVBuilderLayout = ({
           </div>
         </div>
         <p className="text-gray-600 mb-6">{t('fillForm')}</p>
+        <div className="mb-5 flex flex-wrap gap-2">
+          <button type="button" onClick={onStartNewCV} disabled={newCVDisabled}
+            className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+            {language === 'pl' ? 'Nowe CV' : 'New CV'}
+          </button>
+          {accountSettings}
+        </div>
 
         <section className="mb-6 grid gap-4 border-b border-gray-200 pb-5" aria-label={language === 'pl' ? 'Wygląd i kolejność' : 'Appearance and order'}>
           <div className="grid grid-cols-2 gap-4">

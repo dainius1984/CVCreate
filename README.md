@@ -81,6 +81,10 @@ npm run preview
 4. Watch the live preview update on the right side
 5. Export your CV as PDF or save it as JSON for later editing
 
+### Account CV settings
+
+Apply the [CV defaults migration](supabase/migrations/20261209000000_cv_defaults.sql) to the Supabase project configured for the app. Signed-in users can save reusable contact details, a photo, and education in **CV settings**, with a separate switch for each field or section. **New CV** copies the active values into the editor.
+
 ## Project Structure
 
 ```

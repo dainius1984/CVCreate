@@ -2,6 +2,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
 import { getPageBreaks, getProtectedPageRanges } from '../utils/pageLayout.js';
+import { formatResponsibility } from '../utils/formatResponsibility.js';
 
 const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrder = ['summary', 'education', 'experience', 'skills'], appearance }) => {
   const { t, language } = useLanguage();
@@ -336,7 +337,7 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
                             boxSizing: 'border-box'
                           }}
                         >
-                          <span>{`• ${String(resp).trim()}`}</span>
+                          <span>{formatResponsibility(resp)}</span>
                         </div>
                       ))}
                     </div>

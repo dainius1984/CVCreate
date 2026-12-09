@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { translations } from './translations.js';
 import html2canvas from 'html2canvas';
 import { getPageBreaks, getProtectedPageRanges } from './pageLayout.js';
+import { formatResponsibility } from './formatResponsibility.js';
 
 export class CVPdfExporter {
   static async exportToPdf(cvElement, cvData, language = 'pl') {
@@ -274,11 +275,9 @@ export class CVPdfExporter {
         currentY += 6; // gap after underline before content
       };
 
-      // Helper function to add responsibility paragraph without bullets
+      // Render a responsibility with its list marker and indent wrapped lines.
       const addBulletParagraph = (text, fontSize = 10, color = '#374151') => {
-        // Render first line with a bullet and wrapped continuation lines aligned.
-        const bulletPrefix = '• ';
-        const lines = pdf.splitTextToSize(text, contentWidth - 12);
+        const lines = pdf.splitTextToSize(formatResponsibility(text), contentWidth - 12);
         if (lines.length === 0) return;
 
         // Calculate total height needed
@@ -294,7 +293,7 @@ export class CVPdfExporter {
         }
 
         // First wrapped line with bullet
-        addText(`${bulletPrefix}${lines[0]}`, fontSize, false, color);
+        addText(lines[0], fontSize, false, color);
 
         // Remaining wrapped lines, indented to align with text after bullet
         for (let i = 1; i < lines.length; i++) {

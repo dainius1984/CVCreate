@@ -8,6 +8,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabaseClient.js';
 import AuthScreen from './components/AuthScreen.jsx';
 import SaveCVModal from './components/SaveCVModal.jsx';
 import RightCloudDrawer from './components/RightCloudDrawer.jsx';
+import CVDefaultsSettings from './components/CVDefaultsSettings.jsx';
 
 const cvListColumns = 'id, title, language, position_name, job_url, job_description, updated_at, created_at';
 
@@ -19,6 +20,9 @@ const AppContent = () => {
   const [selectedElement, setSelectedElement] = useState(null);
   const [appearance, setAppearance] = useState({ fontScale: 1, sectionSpacing: 16 });
   const [authUser, setAuthUser] = useState(null);
+  const [cvDefaults, setCVDefaults] = useState(null);
+  const [defaultsError, setDefaultsError] = useState('');
+  const [defaultsRetry, setDefaultsRetry] = useState(0);
   const [authLoading, setAuthLoading] = useState(false);
   const [cloudAction, setCloudAction] = useState(null);
   const cloudLoading = cloudAction !== null;
@@ -37,6 +41,7 @@ const AppContent = () => {
   });
   const {
     cvData,
+    startCV,
     handleDataChange,
     handleAddResponsibility,
     handleRemoveResponsibility,
@@ -66,6 +71,46 @@ const AppContent = () => {
     if (!supabase || !userId) return;
 
     let active = true;
+    const fetchDefaults = async () => {
+      const { data, error } = await supabase.from('cv_defaults')
+        .select('settings').eq('user_id', userId).maybeSingle();
+      if (!active || activeUserId.current !== userId) return;
+      if (error) {
+        setDefaultsError(error.message);
+        return;
+      }
+      const settings = data?.settings ?? {};
+      setCVDefaults(settings);
+      if (data) startCV(settings, true);
+    };
+    fetchDefaults();
+    return () => { active = false; };
+  }, [userId, startCV, defaultsRetry]);
+
+  const saveDefaults = async (settings) => {
+    const { error } = await supabase.from('cv_defaults')
+      .upsert({ user_id: userId, settings }, { onConflict: 'user_id' });
+    if (error) return error.message;
+    if (activeUserId.current === userId) {
+      setCVDefaults(settings);
+      startCV(settings, true);
+    }
+    return '';
+  };
+
+  const onStartNewCV = () => {
+    if (!window.confirm(language === 'pl'
+      ? 'Rozpocząć nowe CV? Niezapisane zmiany w edytorze zostaną utracone.'
+      : 'Start a new CV? Unsaved changes in the editor will be lost.')) return;
+    startCV(cvDefaults);
+    setSelectedCloudCVId(null);
+    setSelectedElement(null);
+  };
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+
+    let active = true;
     setCloudAction('list');
     const loadSavedCVs = async () => {
       const { data, error } = await supabase
@@ -81,7 +126,6 @@ const AppContent = () => {
         return;
       }
       setSavedCVs(data || []);
-      setSelectedCloudCVId(data?.[0]?.id ?? null);
     };
     loadSavedCVs();
 
@@ -95,7 +139,10 @@ const AppContent = () => {
       const user = session?.user ?? null;
       const nextUserId = user?.id ?? null;
       if (activeUserId.current !== nextUserId) {
+        if (activeUserId.current) startCV();
         activeUserId.current = nextUserId;
+        setCVDefaults(null);
+        setDefaultsError('');
         setSavedCVs([]);
         setSelectedCloudCVId(null);
         setChangedCV(null);
@@ -111,7 +158,7 @@ const AppContent = () => {
     });
 
     return () => listener.subscription.unsubscribe();
-  }, []);
+  }, [startCV]);
 
   const showSavedCV = (item) => {
     setSavedCVs((items) => [item, ...items.filter(({ id }) => id !== item.id)]);
@@ -407,6 +454,20 @@ const AppContent = () => {
         handlePdfExport={handlePdfExport}
         importCVData={importCVData}
         importPastedCV={importPastedCV}
+        onStartNewCV={onStartNewCV}
+        newCVDisabled={cloudLoading || Boolean(userId && !cvDefaults && !defaultsError)}
+        accountSettings={userId && (
+          <CVDefaultsSettings
+            key={userId}
+            settings={cvDefaults}
+            loadError={defaultsError}
+            onRetry={() => {
+              setDefaultsError('');
+              setDefaultsRetry(value => value + 1);
+            }}
+            onSave={saveDefaults}
+          />
+        )}
       />
       <PreviewContainer
         cvData={cvData}
