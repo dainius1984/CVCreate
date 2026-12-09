@@ -3,6 +3,7 @@ import CloudCVPanel from './CloudCVPanel.jsx';
 
 const RightCloudDrawer = ({
   authUser,
+  accountSettings,
   authLoading,
   cloudLoading,
   cloudAction,
@@ -55,6 +56,7 @@ const RightCloudDrawer = ({
       ) : null}
 
       <aside
+        inert={!open}
         className={`fixed top-0 left-0 h-full w-full sm:w-[440px] bg-white z-50 shadow-2xl border-r border-gray-200 transform transition-transform duration-300 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -75,6 +77,7 @@ const RightCloudDrawer = ({
             <p className="text-sm text-gray-500">Account</p>
             <p className="text-base font-semibold text-gray-800">{profileName}</p>
             <p className="text-sm text-gray-600 break-all">{authUser?.email || 'Not signed in'}</p>
+            {accountSettings && <div className="mt-3">{accountSettings}</div>}
           </div>
 
           <CloudCVPanel

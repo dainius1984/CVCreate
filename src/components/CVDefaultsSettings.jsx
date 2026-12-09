@@ -27,23 +27,21 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
   const title = pl ? 'Ustawienia CV' : 'CV settings';
   const dialog = useRef(null);
   const titleId = useId();
-  const [draft, setDraft] = useState({});
+  const [edits, setEdits] = useState(null);
   const [saving, setSaving] = useState(false);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [error, setError] = useState('');
   const busy = saving || readingPhoto;
+  const draft = edits ?? settings ?? {};
   const education = draft.education || [];
 
   const open = () => {
-    setDraft(settings || {});
+    setEdits(null);
     setError('');
     dialog.current.showModal();
   };
-  const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
-  const toggle = key => setDraft(previous => ({
-    ...previous,
-    enabled: { ...previous.enabled, [key]: !previous.enabled?.[key] },
-  }));
+  const change = (key, value) => setEdits(previous => ({ ...(previous ?? settings), [key]: value }));
+  const toggle = key => change('enabled', { ...draft.enabled, [key]: !draft.enabled?.[key] });
   const renderSwitch = (key, label) => (
     <label className="flex items-center gap-2 text-sm text-gray-700">
       <input type="checkbox" role="switch" aria-label={pl ? `Używaj w nowych CV: ${label}` : `Use in new CVs: ${label}`}
@@ -91,7 +89,7 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
 
   return (
     <>
-      <button type="button" className={secondary} disabled={!settings && !loadError} onClick={open}>{title}</button>
+      <button type="button" className={primary} onClick={open}>{title}</button>
       <dialog ref={dialog} aria-labelledby={titleId}
         onCancel={event => { if (busy) event.preventDefault(); }}
         className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 text-gray-800 shadow-xl backdrop:bg-black/50">
@@ -99,13 +97,17 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
         <p className="mt-1 text-sm text-gray-600">
           {pl ? 'Aktywne dane będą automatycznie uzupełniane w nowych CV.' : 'Active details are filled in automatically in new CVs.'}
         </p>
+        {!settings && !loadError && (
+          <p role="status" className="mt-4 text-sm text-gray-600">
+            {pl ? 'Wczytywanie ustawień…' : 'Loading settings…'}
+          </p>
+        )}
         {loadError && (
           <div className="mt-4">
             <p role="alert" className="text-sm text-red-600">{loadError}</p>
-            <button type="button" className={secondary} onClick={() => {
-              dialog.current.close();
-              onRetry();
-            }}>{pl ? 'Spróbuj ponownie' : 'Try again'}</button>
+            <button type="button" className={secondary} onClick={onRetry}>
+              {pl ? 'Spróbuj ponownie' : 'Try again'}
+            </button>
           </div>
         )}
         <form onSubmit={submit}>

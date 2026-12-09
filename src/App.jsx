@@ -456,6 +456,17 @@ const AppContent = () => {
         importPastedCV={importPastedCV}
         onStartNewCV={onStartNewCV}
         newCVDisabled={cloudLoading || Boolean(userId && !cvDefaults && !defaultsError)}
+      />
+      <PreviewContainer
+        cvData={cvData}
+        cvRef={cvRef}
+        onSelectElement={setSelectedElement}
+        selectedElement={selectedElement}
+        sectionOrder={sectionOrder}
+        appearance={appearance}
+      />
+      <RightCloudDrawer
+        authUser={authUser}
         accountSettings={userId && (
           <CVDefaultsSettings
             key={userId}
@@ -468,17 +479,6 @@ const AppContent = () => {
             onSave={saveDefaults}
           />
         )}
-      />
-      <PreviewContainer
-        cvData={cvData}
-        cvRef={cvRef}
-        onSelectElement={setSelectedElement}
-        selectedElement={selectedElement}
-        sectionOrder={sectionOrder}
-        appearance={appearance}
-      />
-      <RightCloudDrawer
-        authUser={authUser}
         authLoading={authLoading}
         cloudLoading={cloudLoading}
         cloudAction={cloudAction}

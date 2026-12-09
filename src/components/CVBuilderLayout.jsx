@@ -30,7 +30,6 @@ const CVBuilderLayout = ({
   importPastedCV,
   onStartNewCV,
   newCVDisabled,
-  accountSettings,
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const formPanelRef = useRef(null);
@@ -133,7 +132,6 @@ const CVBuilderLayout = ({
             className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
             {language === 'pl' ? 'Nowe CV' : 'New CV'}
           </button>
-          {accountSettings}
         </div>
 
         <section className="mb-6 grid gap-4 border-b border-gray-200 pb-5" aria-label={language === 'pl' ? 'Wygląd i kolejność' : 'Appearance and order'}>
