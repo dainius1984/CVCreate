@@ -1,8 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useLanguage } from '../../contexts/LanguageContext.jsx';
 
-const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const MONTHS_PL = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+import { MONTHS_EN, MONTHS_PL, localizeDates } from '../../utils/localizeDates.js';
 
 const Experience = ({ experience, onChange, onAddExperience, onRemoveExperience, onMoveExperience, selectedElement }) => {
   const { t, language } = useLanguage();
@@ -60,7 +59,7 @@ const Experience = ({ experience, onChange, onAddExperience, onRemoveExperience,
               <input
                 type="text"
                 name="dates"
-                value={exp.dates}
+                value={localizeDates(exp.dates || '', language)}
                 readOnly
                 onClick={(e) => {
                   e.stopPropagation();

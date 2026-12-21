@@ -1,10 +1,32 @@
 import { useId, useRef, useState } from 'react';
 import { parseCVText } from '../utils/parseCVText.js';
+import { supabase } from '../lib/supabaseClient.js';
+
+const clean = ({ unmatched = [], skills = {}, ...rest }) => {
+  const fields = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (Array.isArray(value) ? value.length : value?.trim()) fields[key] = value;
+  }
+  const filledSkills = Object.fromEntries(Object.entries(skills).filter(([, value]) => value?.trim()));
+  if (Object.keys(filledSkills).length) fields.skills = filledSkills;
+  return { fields, unmatched: unmatched.filter(Boolean) };
+};
+
+async function detectWithAI(text, rewrite) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('signed-out');
+  const { data, error } = await supabase.functions.invoke('parse-cv', { body: { text, rewrite } });
+  if (error) throw error;
+  return clean(data);
+}
 
 const copy = {
   en: {
     title: 'Paste CV', instructions: 'Paste the text of your CV. It stays in this browser.',
-    label: 'CV text', detect: 'Detect fields', close: 'Cancel',
+    label: 'CV text', detect: 'Detect fields', detecting: 'Detecting…', close: 'Cancel',
+    rewrite: 'Improve wording with AI (keeps facts, avoids AI-sounding phrases)',
+    aiFailed: 'AI detection is unavailable, so basic detection was used. Check the result.',
+    signedOut: 'Sign in to use AI detection. Basic detection was used.',
     preview: 'Detected fields', unmatched: 'Text to review',
     empty: 'No fields detected. Try including section headings and line breaks.',
     fill: 'Fill empty fields', replace: 'Replace current CV',
@@ -15,7 +37,10 @@ const copy = {
   },
   pl: {
     title: 'Wklej CV', instructions: 'Wklej tekst swojego CV. Pozostanie w tej przeglądarce.',
-    label: 'Tekst CV', detect: 'Wykryj pola', close: 'Anuluj',
+    label: 'Tekst CV', detect: 'Wykryj pola', detecting: 'Wykrywanie…', close: 'Anuluj',
+    rewrite: 'Popraw sformułowania przez AI (zachowuje fakty, bez sztucznego stylu AI)',
+    aiFailed: 'AI jest niedostępne, użyto prostego wykrywania. Sprawdź wynik.',
+    signedOut: 'Zaloguj się, aby użyć AI. Użyto prostego wykrywania.',
     preview: 'Wykryte pola', unmatched: 'Tekst do sprawdzenia',
     empty: 'Nie wykryto pól. Spróbuj wkleić tekst z nagłówkami sekcji i podziałem na wiersze.',
     fill: 'Uzupełnij puste pola', replace: 'Zastąp bieżące CV',
@@ -35,6 +60,9 @@ const PasteCVImport = ({ language, onImport }) => {
   const headingId = useId();
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
+  const [rewrite, setRewrite] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const labels = copy[language] || copy.en;
   const fields = result?.fields || {};
   const hasFields = Object.keys(fields).length > 0;
@@ -57,14 +85,24 @@ const PasteCVImport = ({ language, onImport }) => {
         onClose={() => {
           setText('');
           setResult(null);
+          setNotice('');
         }}
         className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 text-gray-800 shadow-xl backdrop:bg-black/50"
       >
         <h2 id={headingId} className="text-xl font-semibold">{labels.title}</h2>
         <p className="mt-1 text-sm text-gray-600">{labels.instructions}</p>
-        <form className="mt-4" onSubmit={(event) => {
+        <form className="mt-4" onSubmit={async (event) => {
           event.preventDefault();
-          setResult(parseCVText(text));
+          setBusy(true);
+          setNotice('');
+          try {
+            setResult(supabase ? await detectWithAI(text, rewrite) : parseCVText(text));
+          } catch (error) {
+            setNotice(error.message === 'signed-out' ? labels.signedOut : labels.aiFailed);
+            setResult(parseCVText(text));
+          } finally {
+            setBusy(false);
+          }
         }}>
           <label className="block text-sm font-medium">
             {labels.label}
@@ -73,12 +111,22 @@ const PasteCVImport = ({ language, onImport }) => {
               onChange={(event) => {
                 setText(event.target.value);
                 setResult(null);
+                setNotice('');
               }}
               rows={7}
               className="mt-1 block w-full rounded-md border border-gray-300 p-2 text-sm"
             />
           </label>
-          <button type="submit" disabled={!text.trim()} className={`${primary} mt-3`}>{labels.detect}</button>
+          {supabase && (
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={rewrite} onChange={(event) => setRewrite(event.target.checked)} />
+              {labels.rewrite}
+            </label>
+          )}
+          <button type="submit" disabled={!text.trim() || busy} className={`${primary} mt-3`}>
+            {busy ? labels.detecting : labels.detect}
+          </button>
+          {notice && <p role="status" className="mt-2 text-sm text-amber-700">{notice}</p>}
         </form>
 
         {result && (

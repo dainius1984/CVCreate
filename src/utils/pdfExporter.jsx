@@ -3,6 +3,7 @@ import { translations } from './translations.js';
 import html2canvas from 'html2canvas';
 import { getPageBreaks, getProtectedPageRanges } from './pageLayout.js';
 import { formatResponsibility } from './formatResponsibility.js';
+import { localizeDates } from './localizeDates.js';
 
 export class CVPdfExporter {
   static async exportToPdf(cvElement, cvData, language = 'pl') {
@@ -476,18 +477,7 @@ export class CVPdfExporter {
       };
 
       // Helper to normalize "Present"/"obecnie" label according to export language
-      const normalizeDatesForLanguage = (datesStr) => {
-        if (!datesStr) return datesStr;
-        let out = String(datesStr);
-        if (language === 'pl') {
-          // For Polish export, always show "obecnie"
-          out = out.replace(/present/gi, 'obecnie');
-        } else {
-          // For non-Polish export, always show "Present"
-          out = out.replace(/obecnie/gi, 'Present');
-        }
-        return out;
-      };
+      const normalizeDatesForLanguage = (datesStr) => localizeDates(datesStr, language);
 
       // Professional Experience Section
       if (cvData.experience && cvData.experience.length > 0) {

@@ -10,6 +10,7 @@ const headings = {
 
 const bullet = /^(?:[•●▪◦‣*–—-]|\d+[.)])\s+/u;
 const year = /\b(?:19|20)\d{2}\b/;
+const jobWords = /\b(?:consultant|manager|engineer|analyst|developer|specialist|director|lead|architect|administrator|assistant|accountant|officer|coordinator|intern|designer|owner|head|konsultant\p{L}*|kierownik\p{L}*|specjalist\p{L}*|inżynier\p{L}*|analityk\p{L}*|programist\p{L}*|dyrektor\p{L}*|księgow\p{L}*|asystent\p{L}*|praktykant\p{L}*)\b/iu;
 const month = String.raw`(?:(?:jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec|sty|lut|kwi|cze|lip|sie|wrz|paź|lis|gru)\p{L}*|may|maj)`;
 const dateStart = String.raw`(?:${month}\.?\s+|\d{1,2}[./-])?(?:19|20)\d{2}`;
 const dates = new RegExp(
@@ -27,7 +28,10 @@ function parseEntries(lines, isExperience, unmatched) {
   let dateFollowsHeader = false;
 
   const flush = () => {
-    const [label, organization = '', location = '', ...extra] = header;
+    let [label, organization = '', location = '', ...extra] = header;
+    if (isExperience && !jobWords.test(label) && jobWords.test(organization)) {
+      [label, organization] = [organization, label];
+    }
     if (label) {
       entries.push(isExperience
         ? { jobTitle: label, company: organization, cityState: location, dates: period, responsibilities }

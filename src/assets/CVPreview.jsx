@@ -3,6 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
 import { getPageBreaks, getProtectedPageRanges } from '../utils/pageLayout.js';
 import { formatResponsibility } from '../utils/formatResponsibility.js';
+import { localizeDates } from '../utils/localizeDates.js';
 
 const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrder = ['summary', 'education', 'experience', 'skills'], appearance }) => {
   const { t, language } = useLanguage();
@@ -259,14 +260,8 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
                   const cityState = exp.cityState && !exp.cityState.includes('[City') ? exp.cityState : '';
                   let dates = exp.dates && !exp.dates.includes('[Start Date]') ? exp.dates : '';
 
-                  // Normalize "Present"/"obecnie" to match current UI language
-                  if (dates) {
-                    if (language === 'pl') {
-                      dates = dates.replace(/present/gi, 'obecnie');
-                    } else {
-                      dates = dates.replace(/obecnie/gi, 'Present');
-                    }
-                  }
+                  // Localize month names and "Present"/"obecnie" to current UI language
+                  dates = localizeDates(dates, language);
                   
                   const titleParts = [];
                   if (jobTitle) titleParts.push(jobTitle);
