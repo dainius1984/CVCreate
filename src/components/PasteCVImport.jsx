@@ -2,27 +2,29 @@ import { useId, useRef, useState } from 'react';
 import { parseCVText } from '../utils/parseCVText.js';
 import { supabase } from '../lib/supabaseClient.js';
 
+const isFilled = value => (Array.isArray(value) ? value.length > 0 : typeof value === 'string' && value.trim());
+
 const clean = ({ unmatched = [], skills = {}, ...rest }) => {
   const fields = {};
   for (const [key, value] of Object.entries(rest)) {
-    if (Array.isArray(value) ? value.length : value?.trim()) fields[key] = value;
+    if (isFilled(value)) fields[key] = value;
   }
-  const filledSkills = Object.fromEntries(Object.entries(skills).filter(([, value]) => value?.trim()));
+  const filledSkills = Object.fromEntries(Object.entries(skills || {}).filter(([, value]) => isFilled(value)));
   if (Object.keys(filledSkills).length) fields.skills = filledSkills;
-  return { fields, unmatched: unmatched.filter(Boolean) };
+  return { fields, unmatched: Array.isArray(unmatched) ? unmatched.filter(Boolean) : [] };
 };
 
 async function detectWithAI(text, rewrite) {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('signed-out');
-  const { data, error } = await supabase.functions.invoke('parse-cv', { body: { text, rewrite } });
+  const { data, error } = await supabase.functions.invoke('super-service', { body: { text, rewrite } });
   if (error) throw error;
   return clean(data);
 }
 
 const copy = {
   en: {
-    title: 'Paste CV', instructions: 'Paste the text of your CV. It stays in this browser.',
+    title: 'Paste CV', instructions: 'Paste the text of your CV.',
     label: 'CV text', detect: 'Detect fields', detecting: 'Detecting…', close: 'Cancel',
     rewrite: 'Improve wording with AI (keeps facts, avoids AI-sounding phrases)',
     aiFailed: 'AI detection is unavailable, so basic detection was used. Check the result.',
@@ -36,7 +38,7 @@ const copy = {
     soft: 'Soft skills', languages: 'Languages',
   },
   pl: {
-    title: 'Wklej CV', instructions: 'Wklej tekst swojego CV. Pozostanie w tej przeglądarce.',
+    title: 'Wklej CV', instructions: 'Wklej tekst swojego CV.',
     label: 'Tekst CV', detect: 'Wykryj pola', detecting: 'Wykrywanie…', close: 'Anuluj',
     rewrite: 'Popraw sformułowania przez AI (zachowuje fakty, bez sztucznego stylu AI)',
     aiFailed: 'AI jest niedostępne, użyto prostego wykrywania. Sprawdź wynik.',
