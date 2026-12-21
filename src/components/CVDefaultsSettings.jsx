@@ -114,6 +114,14 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
         <form onSubmit={submit}>
           {settings && (
             <fieldset disabled={busy} className="mt-4 space-y-4">
+              <label className="block text-sm font-medium">
+                {pl ? 'Domyślny język aplikacji' : 'Default app language'}
+                <select className={input} value={draft.language === 'pl' ? 'pl' : 'en'}
+                  onChange={event => change('language', event.target.value)}>
+                  <option value="en">English</option>
+                  <option value="pl">Polski</option>
+                </select>
+              </label>
               {[
                 ['name', pl ? 'Imię i nazwisko' : 'Full name', 'text'],
                 ['phone', pl ? 'Telefon' : 'Phone', 'tel'],

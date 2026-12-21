@@ -4,7 +4,7 @@ import { translations, getTranslation } from '../utils/translations';
 const LanguageContext = createContext();
 
 export const LanguageProvider = ({ children }) => {
-  const [language, setLanguage] = useState('pl'); // Default to Polish
+  const [language, setLanguage] = useState('en'); // Default to English
 
   const t = (key) => getTranslation(language, key);
 

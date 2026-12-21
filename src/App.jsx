@@ -16,7 +16,7 @@ const cvListColumns = 'id, title, language, position_name, job_url, job_descript
 const AppContent = () => {
   const cvRef = useRef(null);
   const activeUserId = useRef(null);
-  const { language } = useLanguage();
+  const { language, setLanguage } = useLanguage();
   const [selectedElement, setSelectedElement] = useState(null);
   const [appearance, setAppearance] = useState({ fontScale: 1, sectionSpacing: 16 });
   const [authUser, setAuthUser] = useState(null);
@@ -81,11 +81,12 @@ const AppContent = () => {
       }
       const settings = data?.settings ?? {};
       setCVDefaults(settings);
+      if (settings.language === 'pl' || settings.language === 'en') setLanguage(settings.language);
       if (data) startCV(settings, true);
     };
     fetchDefaults();
     return () => { active = false; };
-  }, [userId, startCV, defaultsRetry]);
+  }, [userId, startCV, defaultsRetry, setLanguage]);
 
   const saveDefaults = async (settings) => {
     const { error } = await supabase.from('cv_defaults')
@@ -93,6 +94,7 @@ const AppContent = () => {
     if (error) return error.message;
     if (activeUserId.current === userId) {
       setCVDefaults(settings);
+      if (settings.language === 'pl' || settings.language === 'en') setLanguage(settings.language);
       startCV(settings, true);
     }
     return '';

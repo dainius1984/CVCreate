@@ -6,7 +6,7 @@ import { formatResponsibility } from './formatResponsibility.js';
 import { localizeDates } from './localizeDates.js';
 
 export class CVPdfExporter {
-  static async exportToPdf(cvElement, cvData, language = 'pl') {
+  static async exportToPdf(cvElement, cvData, language = 'en') {
     const t = (key) => translations[language]?.[key] || key;
     const fileName = `${String(cvData.name ?? '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
     try {
