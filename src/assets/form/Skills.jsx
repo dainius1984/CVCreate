@@ -1,5 +1,23 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../contexts/LanguageContext.jsx';
+
+// Textarea that grows with its content, so long pasted text stays fully visible.
+const AutoGrowTextarea = ({ value, minRows = 1, className = '', ...props }) => {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const resize = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(el.parentElement);
+    return () => observer.disconnect();
+  }, [value]);
+  return <textarea ref={ref} value={value} rows={minRows} className={`${className} resize-none overflow-hidden`} {...props} />;
+};
 
 const Skills = ({ skills, onChange, onAddCustomSkill, onRemoveCustomSkill, onRemoveSkillSection, onMoveSkillSection, selectedElement }) => {
   const { t, language } = useLanguage();
@@ -68,8 +86,7 @@ const Skills = ({ skills, onChange, onAddCustomSkill, onRemoveCustomSkill, onRem
               </button>
             </div>
           </div>
-          <input
-            type="text"
+          <AutoGrowTextarea
             value={skills?.technical || ''}
             onChange={(e) => onChange('skills.technical', e.target.value)}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
@@ -118,8 +135,7 @@ const Skills = ({ skills, onChange, onAddCustomSkill, onRemoveCustomSkill, onRem
               </button>
             </div>
           </div>
-          <input
-            type="text"
+          <AutoGrowTextarea
             value={skills?.soft || ''}
             onChange={(e) => onChange('skills.soft', e.target.value)}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
@@ -168,8 +184,7 @@ const Skills = ({ skills, onChange, onAddCustomSkill, onRemoveCustomSkill, onRem
               </button>
             </div>
           </div>
-          <input
-            type="text"
+          <AutoGrowTextarea
             value={skills?.languages || ''}
             onChange={(e) => onChange('skills.languages', e.target.value)}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
@@ -234,11 +249,11 @@ const Skills = ({ skills, onChange, onAddCustomSkill, onRemoveCustomSkill, onRem
           </label>
           <label className="block">
             <span className="text-gray-700">{language === 'pl' ? 'Treść' : 'Content'}</span>
-            <textarea
+            <AutoGrowTextarea
               value={custom.content || ''}
               onChange={(e) => onChange(`skills.custom.${idx}.content`, e.target.value)}
               className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
-              rows="3"
+              minRows={3}
               placeholder={language === 'pl' ? 'Wpisz treść sekcji...' : 'Enter section content...'}
             />
           </label>
