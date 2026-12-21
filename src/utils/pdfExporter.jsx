@@ -1,672 +1,424 @@
 import { jsPDF } from 'jspdf';
-import { translations } from './translations.js';
-import html2canvas from 'html2canvas';
 import { getPageBreaks, getProtectedPageRanges } from './pageLayout.js';
-import { formatResponsibility } from './formatResponsibility.js';
-import { localizeDates } from './localizeDates.js';
+
+// Text-based PDF export.
+//
+// The CV preview is laid out by the browser. Instead of screenshotting it, we read the
+// layout (text line positions, fonts, colors, boxes, the photo) from the DOM and redraw
+// it with real PDF text in an embedded Unicode font. The result looks like the preview,
+// and its text is selectable, searchable and readable by ATS parsers.
+
+const PAGE_MARGIN_PT = 54;
+
+// The preview uses the same font files (see index.css), so the measured layout matches.
+const FONT_FAMILY = 'CV Inter';
+const PDF_FONTS = [
+  { name: 'Inter400', file: 'Inter-Regular.ttf', weight: '400', style: 'normal' },
+  { name: 'Inter400i', file: 'Inter-Italic.ttf', weight: '400', style: 'italic' },
+  { name: 'Inter600', file: 'Inter-SemiBold.ttf', weight: '600', style: 'normal' },
+  { name: 'Inter700', file: 'Inter-Bold.ttf', weight: '700', style: 'normal' },
+  { name: 'Inter800', file: 'Inter-ExtraBold.ttf', weight: '800', style: 'normal' },
+];
+
+let fontDataPromise = null;
+
+const arrayBufferToBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
+
+const loadFontData = () => {
+  if (!fontDataPromise) {
+    const base = import.meta.env.BASE_URL || '/';
+    fontDataPromise = Promise.all(PDF_FONTS.map(async (font) => {
+      const response = await fetch(`${base}fonts/${font.file}`);
+      if (!response.ok) throw new Error(`Could not load font ${font.file} (${response.status})`);
+      return { ...font, data: arrayBufferToBase64(await response.arrayBuffer()) };
+    })).catch((error) => {
+      fontDataPromise = null;
+      throw error;
+    });
+  }
+  return fontDataPromise;
+};
+
+const pdfFontFor = (style) => {
+  if (style.fontStyle === 'italic' || style.fontStyle.startsWith('oblique')) return 'Inter400i';
+  const weight = Number.parseInt(style.fontWeight, 10) || 400;
+  if (weight <= 500) return 'Inter400';
+  if (weight <= 650) return 'Inter600';
+  if (weight <= 750) return 'Inter700';
+  return 'Inter800';
+};
+
+// Any CSS color (including oklch from Tailwind) -> [r, g, b, alpha 0..1].
+const colorCache = new Map();
+let colorContext = null;
+const parseColor = (cssColor) => {
+  if (!cssColor || cssColor === 'transparent') return null;
+  if (colorCache.has(cssColor)) return colorCache.get(cssColor);
+  if (!colorContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    colorContext = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  colorContext.clearRect(0, 0, 1, 1);
+  colorContext.fillStyle = '#000';
+  colorContext.fillStyle = cssColor;
+  colorContext.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = colorContext.getImageData(0, 0, 1, 1).data;
+  const parsed = a === 0 ? null : [r, g, b, a / 255];
+  colorCache.set(cssColor, parsed);
+  return parsed;
+};
+
+// Distance from the top of a text box to its baseline, as a fraction of the font size.
+const baselineCache = new Map();
+const baselineRatio = (style) => {
+  const key = `${style.fontFamily}|${style.fontWeight}|${style.fontStyle}`;
+  if (baselineCache.has(key)) return baselineCache.get(key);
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;line-height:normal;';
+  const probe = document.createElement('span');
+  probe.style.fontFamily = style.fontFamily;
+  probe.style.fontWeight = style.fontWeight;
+  probe.style.fontStyle = style.fontStyle;
+  probe.style.fontSize = '100px';
+  probe.textContent = 'Hg';
+  const marker = document.createElement('span');
+  marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline;';
+  probe.appendChild(marker);
+  host.appendChild(probe);
+  document.body.appendChild(host);
+  const ratio = (marker.getBoundingClientRect().bottom - probe.getBoundingClientRect().top) / 100;
+  host.remove();
+  baselineCache.set(key, ratio);
+  return ratio;
+};
+
+const isRendered = (element, style) =>
+  style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse' && Number(style.opacity) !== 0;
+
+// Read everything we need to draw from the laid-out CV content.
+// Must run synchronously while the content is temporarily visible.
+const collectLayout = (content) => {
+  const rootRect = content.getBoundingClientRect();
+  const scale = rootRect.width / Math.max(1, content.offsetWidth);
+  const local = (rect) => ({
+    left: (rect.left - rootRect.left) / scale,
+    top: (rect.top - rootRect.top) / scale,
+    right: (rect.right - rootRect.left) / scale,
+    bottom: (rect.bottom - rootRect.top) / scale,
+  });
+
+  const boxes = [];
+  const images = [];
+  const runs = [];
+
+  const elements = [content, ...content.querySelectorAll('*')];
+  const hidden = new Set();
+  for (const element of elements) {
+    if (element !== content && hidden.has(element.parentElement)) {
+      hidden.add(element);
+      continue;
+    }
+    const style = getComputedStyle(element);
+    if (element !== content && !isRendered(element, style)) {
+      hidden.add(element);
+      continue;
+    }
+    if (element === content) continue;
+
+    const rect = local(element.getBoundingClientRect());
+    if (rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) continue;
+
+    if (element.tagName === 'IMG') {
+      if (element.complete && element.naturalWidth > 0) images.push({ element, rect, style });
+      continue;
+    }
+
+    const background = parseColor(style.backgroundColor);
+    if (background) boxes.push({ ...rect, color: background });
+
+    const sides = [
+      ['Top', (w) => ({ ...rect, bottom: rect.top + w })],
+      ['Bottom', (w) => ({ ...rect, top: rect.bottom - w })],
+      ['Left', (w) => ({ ...rect, right: rect.left + w })],
+      ['Right', (w) => ({ ...rect, left: rect.right - w })],
+    ];
+    for (const [side, edge] of sides) {
+      const width = Number.parseFloat(style[`border${side}Width`]) || 0;
+      const lineStyle = style[`border${side}Style`];
+      const color = parseColor(style[`border${side}Color`]);
+      if (width > 0 && color && lineStyle !== 'none' && lineStyle !== 'hidden') {
+        boxes.push({ ...edge(width), color });
+      }
+    }
+  }
+
+  // Text: one run per rendered line of each text node, in DOM (= reading) order.
+  const range = document.createRange();
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || hidden.has(parent)) continue;
+    const style = getComputedStyle(parent);
+    const color = parseColor(style.color);
+    if (!color) continue;
+
+    let text = node.nodeValue;
+    if (style.textTransform === 'uppercase') text = text.toUpperCase();
+    else if (style.textTransform === 'lowercase') text = text.toLowerCase();
+
+    // Measure word by word; a word broken across lines is measured per character.
+    const pieces = [];
+    const wordPattern = /\S+/g;
+    let wordIndex = 0;
+    for (let match = wordPattern.exec(node.nodeValue); match; match = wordPattern.exec(node.nodeValue)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0 || r.height > 0);
+      if (rects.length === 1) {
+        pieces.push({ text: text.slice(start, end), rect: local(rects[0]), word: wordIndex });
+      } else if (rects.length > 1) {
+        for (let i = start; i < end; i++) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const charRect = range.getClientRects()[0];
+          if (charRect) pieces.push({ text: text[i], rect: local(charRect), word: wordIndex });
+        }
+      }
+      wordIndex++;
+    }
+
+    let line = null;
+    const flush = () => {
+      if (line) runs.push(line);
+      line = null;
+    };
+    for (const piece of pieces) {
+      const sameLine = line
+        && Math.abs(piece.rect.top - line.top) < 1
+        && piece.rect.left >= line.right - 1;
+      if (!sameLine) {
+        flush();
+        line = {
+          text: piece.text,
+          left: piece.rect.left,
+          right: piece.rect.right,
+          top: piece.rect.top,
+          bottom: piece.rect.bottom,
+          lastWord: piece.word,
+          style,
+          color,
+        };
+        continue;
+      }
+      line.text += (piece.word === line.lastWord ? '' : ' ') + piece.text;
+      line.right = piece.rect.right;
+      line.bottom = Math.max(line.bottom, piece.rect.bottom);
+      line.lastWord = piece.word;
+    }
+    flush();
+  }
+
+  for (const run of runs) {
+    run.fontSize = Number.parseFloat(run.style.fontSize) || 16;
+    run.pdfFont = pdfFontFor(run.style);
+    run.baseline = run.top + baselineRatio(run.style) * run.fontSize;
+  }
+
+  return { boxes, images, runs };
+};
+
+// Render an <img> as it appears (object-fit, rounded corners, border) to a JPEG on white.
+const renderImage = ({ element, rect, style }) => {
+  const width = rect.right - rect.left;
+  const height = rect.bottom - rect.top;
+  const pixelRatio = 3;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * pixelRatio);
+  canvas.height = Math.round(height * pixelRatio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(pixelRatio, pixelRatio);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+
+  const borderWidth = Number.parseFloat(style.borderLeftWidth) || 0;
+  const borderColor = style.borderLeftStyle !== 'none' ? parseColor(style.borderLeftColor) : null;
+  const radiusValue = style.borderTopLeftRadius;
+  const radius = radiusValue.endsWith('%')
+    ? (Number.parseFloat(radiusValue) / 100) * Math.min(width, height)
+    : Number.parseFloat(radiusValue) || 0;
+  const r = Math.min(radius, width / 2, height / 2);
+
+  const roundedPath = (x, y, w, h, rr) => {
+    ctx.beginPath();
+    if (rr > 0) ctx.roundRect(x, y, w, h, rr);
+    else ctx.rect(x, y, w, h);
+  };
+
+  const inset = borderColor ? borderWidth : 0;
+  const boxW = width - inset * 2;
+  const boxH = height - inset * 2;
+  ctx.save();
+  roundedPath(inset, inset, boxW, boxH, Math.max(0, r - inset));
+  ctx.clip();
+  const naturalW = element.naturalWidth;
+  const naturalH = element.naturalHeight;
+  let drawW = boxW;
+  let drawH = boxH;
+  if (style.objectFit === 'cover' || style.objectFit === 'contain') {
+    const pick = style.objectFit === 'cover' ? Math.max : Math.min;
+    const fit = pick(boxW / naturalW, boxH / naturalH);
+    drawW = naturalW * fit;
+    drawH = naturalH * fit;
+  }
+  ctx.drawImage(element, inset + (boxW - drawW) / 2, inset + (boxH - drawH) / 2, drawW, drawH);
+  ctx.restore();
+
+  if (borderColor && borderWidth > 0) {
+    ctx.strokeStyle = `rgba(${borderColor.slice(0, 3).join(',')},${borderColor[3]})`;
+    ctx.lineWidth = borderWidth;
+    roundedPath(borderWidth / 2, borderWidth / 2, width - borderWidth, height - borderWidth, Math.max(0, r - borderWidth / 2));
+    ctx.stroke();
+  }
+
+  // White corners outside the rounded shape are invisible on the white page.
+  return canvas.toDataURL('image/jpeg', 0.92);
+};
+
+const waitForAssets = async (content) => {
+  if (document.fonts) {
+    await Promise.all(PDF_FONTS.map((font) =>
+      document.fonts.load(`${font.style} ${font.weight} 16px "${FONT_FAMILY}"`).catch(() => null)));
+    await document.fonts.ready;
+  }
+  await Promise.all([...content.querySelectorAll('img')].map((img) =>
+    img.decode ? img.decode().catch(() => null) : null));
+};
 
 export class CVPdfExporter {
   static async exportToPdf(cvElement, cvData, language = 'en') {
-    const t = (key) => translations[language]?.[key] || key;
     const fileName = `${String(cvData.name ?? '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
-    try {
-      console.log('PDF Export - Starting PDF generation with html2canvas for Unicode support');
-      
-      // Use html2canvas to capture CV preview - this ensures Polish characters work correctly
-      const previewElement = cvElement;
-      
-      if (previewElement) {
-        try {
-          console.log('Capturing CV preview with html2canvas');
+    const content = cvElement?.querySelector('[data-cv-content]') || cvElement;
+    if (!content) throw new Error('CV preview not found');
 
-          const contentElement = previewElement.querySelector('[data-cv-content]') || previewElement;
-          const canvas = await html2canvas(contentElement, {
-            scale: 2,
-            useCORS: true,
-            logging: false,
-            backgroundColor: '#ffffff',
-            allowTaint: false,
-            windowWidth: previewElement.scrollWidth,
-            windowHeight: previewElement.scrollHeight,
-            onclone: (_document, clonedContent) => {
-              clonedContent.closest('#cv-preview')?.classList.add('exporting');
-            },
-          });
-          
-          if (canvas && canvas.width > 0 && canvas.height > 0) {
-            // Create PDF instance
-            const pdf = new jsPDF({
-              orientation: 'portrait',
-              unit: 'pt',
-              format: 'a4',
-              compress: true
-            });
+    const [fonts] = await Promise.all([loadFontData(), waitForAssets(content)]);
 
-            const pageWidthPt = pdf.internal.pageSize.getWidth();
-            const pageHeightPt = pdf.internal.pageSize.getHeight();
-            const pageMarginPt = 54;
-            const imgWidthPt = pageWidthPt - pageMarginPt * 2;
-            const imgHeightPt = pageHeightPt - pageMarginPt * 2;
-            const pxToPtScale = imgWidthPt / canvas.width;
-            const contentHeightPx = Math.floor(imgHeightPt / pxToPtScale);
-            const previewHeightPx = Math.max(1, contentElement.scrollHeight || contentElement.offsetHeight || 1);
-            const domToCanvasScaleY = canvas.height / previewHeightPx;
-            const protectedRanges = getProtectedPageRanges(contentElement, domToCanvasScaleY);
-            const experienceHeading = contentElement.querySelector('[data-section="experience-header"]');
-            const firstEntryHeading = contentElement.querySelector('[data-section="experience-entry-header-0"]');
-            const pageBreaks = getPageBreaks(canvas.height, contentHeightPx, protectedRanges);
-            const headingY = experienceHeading ? Math.round((experienceHeading.getBoundingClientRect().top - contentElement.getBoundingClientRect().top) * domToCanvasScaleY) : null;
-            const firstEntryY = firstEntryHeading ? Math.round((firstEntryHeading.getBoundingClientRect().top - contentElement.getBoundingClientRect().top) * domToCanvasScaleY) : null;
-            const proposedFirstEnd = Math.min(contentHeightPx, canvas.height);
-            const firstEnd = pageBreaks[0] ?? canvas.height;
-            console.info('PDF pagination geometry', {
-              canvas: { width: canvas.width, height: canvas.height },
-              preview: { width: contentElement.scrollWidth, height: previewHeightPx },
-              experienceHeadingCanvasY: headingY,
-              firstEntryHeadingCanvasY: firstEntryY,
-              proposedFirstEndCanvasY: proposedFirstEnd,
-              finalFirstEndCanvasY: firstEnd,
-              firstSliceHeightPt: firstEnd * pxToPtScale,
-              pageMarginPt
-            });
-
-            let sourceY = 0;
-            let pageIndex = 0;
-            while (sourceY < canvas.height) {
-              const pageBreakEnd = pageBreaks[pageIndex] ?? canvas.height;
-              const sliceHeightPx = Math.min(pageBreakEnd - sourceY, canvas.height - sourceY);
-
-              // Create a temporary canvas for this page slice
-              const pageCanvas = document.createElement('canvas');
-              pageCanvas.width = canvas.width;
-              pageCanvas.height = sliceHeightPx;
-
-              const ctx = pageCanvas.getContext('2d');
-              if (!ctx) break;
-
-              // Copy the relevant slice from the big canvas
-              ctx.drawImage(
-                canvas,
-                0,
-                sourceY,
-                canvas.width,
-                sliceHeightPx,
-                0,
-                0,
-                canvas.width,
-                sliceHeightPx
-              );
-
-              const pageImgData = pageCanvas.toDataURL('image/png', 1.0);
-              const sliceHeightPt = sliceHeightPx * pxToPtScale;
-
-              if (pageIndex > 0) {
-                pdf.addPage();
-              }
-
-              pdf.addImage(
-                pageImgData,
-                'PNG',
-                pageMarginPt,
-                pageMarginPt,
-                imgWidthPt,
-                sliceHeightPt
-              );
-
-              sourceY += sliceHeightPx;
-              pageIndex += 1;
-            }
-
-            if (pageIndex > 0) {
-              return { blob: pdf.output('blob'), fileName };
-            }
-          }
-        } catch (error) {
-          console.error('html2canvas error:', error);
-        }
-      }
-      
-      // Fallback to text-based export if html2canvas fails
-      console.log('Falling back to text-based PDF generation (Polish characters may not display correctly)');
-
-      // PDF setup - A4 dimensions in points
-      // Use compress option to ensure proper Unicode support
-      const pdf = new jsPDF({ 
-        orientation: 'portrait', 
-        unit: 'pt', 
-        format: 'a4',
-        compress: true
-      });
-      const pdfWidth = pdf.internal.pageSize.getWidth(); // 595.28 pts
-      const pdfHeight = pdf.internal.pageSize.getHeight(); // 841.89 pts
-      
-      // Margins in points (1 inch = 72 pts) - increased margins for better page breaks
-      const margin = 72; // 72pts = 1 inch (top and bottom)
-      const sideMargin = 54; // 54pts = 0.75 inches (left and right)
-      const contentWidth = pdfWidth - (sideMargin * 2);
-
-      let currentY = margin;
-      const lineHeight = 14;
-      const sectionSpacing = 8;
-      const itemSpacing = 6;
-      const pageBreakMargin = 40; // Extra margin when starting new page (increased for better spacing)
-      const bottomMargin = 90; // Bottom margin for page breaks (larger than top margin)
-
-      // Theme colors (match app preview) - converted to RGB for jsPDF
-      const THEME_PRIMARY = [37, 99, 235]; // #2563eb blue-600
-      const THEME_TEXT = [31, 41, 55]; // #1f2937
-      const THEME_MUTED = [107, 114, 128]; // #6b7280
-
-      // Draw a subtle left vertical guide for current page
-      const drawLeftGuide = () => {
-        pdf.setDrawColor('#e5e7eb');
-        pdf.setLineWidth(0.8);
-        pdf.line(sideMargin, margin, sideMargin, pdfHeight - margin);
-      };
-
-      // Draw guide on the first page
-      drawLeftGuide();
-
-      // Internal: ensure there is enough space for next line, otherwise add a page
-      const ensureSpaceFor = (linesNeeded = 1) => {
-        const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-        if (currentY + (lineHeight * linesNeeded) > bottom) {
-          pdf.addPage();
-          currentY = margin + pageBreakMargin; // Add extra margin at top of new page
-          drawLeftGuide();
-        }
-      };
-
-      // Helper function to add text with word wrapping and Unicode support
-      // In jsPDF 3.x, we need to use a font that supports Unicode/Polish characters
-      // Standard fonts (helvetica, times, courier) don't fully support Polish chars
-      // We'll use the internal encoding to ensure proper character rendering
-      const addText = (text, fontSize = 10, isBold = false, color = '#000000', xOffset = 0) => {
-        pdf.setFontSize(fontSize);
-        // Use 'times' font - it has better Unicode support than helvetica
-        pdf.setFont('times', isBold ? 'bold' : 'normal');
-        // Handle both hex strings and RGB arrays
-        if (Array.isArray(color)) {
-          pdf.setTextColor(color[0], color[1], color[2]);
-        } else {
-          pdf.setTextColor(color);
-        }
-        
-        // Ensure text is a string and handle Unicode properly
-        const textStr = typeof text === 'string' ? text : String(text);
-        
-        // In jsPDF 3.x, we need to use the internal API for better Unicode support
-        // Try using the internal encoding method
-        try {
-          const lines = pdf.splitTextToSize(textStr, contentWidth - xOffset);
-          for (let i = 0; i < lines.length; i++) {
-            ensureSpaceFor(1);
-            // Use the internal text method with proper encoding
-            // In jsPDF 3.x, text() should handle Unicode, but we'll ensure it
-            const line = lines[i];
-            // Use text() method - in jsPDF 3.x it should handle Unicode
-            pdf.text(line, sideMargin + xOffset, currentY);
-            currentY += lineHeight;
-          }
-        } catch (e) {
-          // Fallback: try without splitTextToSize
-          console.warn('Error rendering text with Unicode:', e);
-          ensureSpaceFor(1);
-          pdf.text(textStr, sideMargin + xOffset, currentY);
-          currentY += lineHeight;
-        }
-        return currentY;
-      };
-
-      // Helper function to add a horizontal line
-      const addHorizontalLine = (y, width = contentWidth, color = '#e5e7eb') => {
-        pdf.setDrawColor(color);
-        pdf.setLineWidth(0.5);
-        pdf.line(sideMargin, y, sideMargin + width, y);
-      };
-
-      // Helper: Section header with nice underline and space before body
-      const addSectionHeader = (title) => {
-        currentY += sectionSpacing;
-        ensureSpaceFor(1);
-        pdf.setFont('times', 'bold');
-        pdf.setFontSize(16);
-        pdf.setTextColor(THEME_TEXT[0], THEME_TEXT[1], THEME_TEXT[2]);
-        pdf.text(title, sideMargin, currentY);
-        currentY += 4;
-        // Short accent underline
-        pdf.setDrawColor(THEME_PRIMARY[0], THEME_PRIMARY[1], THEME_PRIMARY[2]);
-        pdf.setLineWidth(1.5);
-        const uw = Math.min(180, contentWidth * 0.35);
-        pdf.line(sideMargin, currentY, sideMargin + uw, currentY);
-        currentY += 6; // gap after underline before content
-      };
-
-      // Render a responsibility with its list marker and indent wrapped lines.
-      const addBulletParagraph = (text, fontSize = 10, color = '#374151') => {
-        const lines = pdf.splitTextToSize(formatResponsibility(text), contentWidth - 12);
-        if (lines.length === 0) return;
-
-        // Calculate total height needed
-        const totalHeight = lines.length * lineHeight + 2; // +2 for spacing after
-        
-        // Check if we have enough space for the ENTIRE paragraph
-        const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-        if (currentY + totalHeight > bottom) {
-          // Not enough space - move to next page
-          pdf.addPage();
-          currentY = margin + pageBreakMargin; // Add extra margin at top of new page
-          drawLeftGuide();
-        }
-
-        // First wrapped line with bullet
-        addText(lines[0], fontSize, false, color);
-
-        // Remaining wrapped lines, indented to align with text after bullet
-        for (let i = 1; i < lines.length; i++) {
-          addText(lines[i], fontSize, false, color, 12);
-        }
-        currentY += 2; // Extra spacing after paragraph
-      };
-
-      // Helper to draw a profile photo if provided (top-right)
-      const addProfilePhoto = async () => {
-        try {
-          const src = cvData.photoUrl;
-          if (!src) return 0;
-
-          // If it's not a data URL, try to fetch and convert to data URL
-          let dataUrl = src;
-          if (!/^data:image\//i.test(src)) {
-            const res = await fetch(src, { mode: 'cors' }).catch(() => null);
-            if (res && res.ok) {
-              const blob = await res.blob();
-              dataUrl = await new Promise((resolve) => {
-                const fr = new FileReader();
-                fr.onloadend = () => resolve(fr.result?.toString() || '');
-                fr.readAsDataURL(blob);
-              });
-            }
-          }
-
-          if (!dataUrl) return 0;
-
-          // Convert to circular image via canvas for better UX
-          const toCircularDataUrl = async (url, sizePx) => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.src = url;
-            await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
-            // render at 2x for sharpness
-            const scale = 2;
-            const canvas = document.createElement('canvas');
-            canvas.width = sizePx * scale; canvas.height = sizePx * scale;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return url;
-            ctx.clearRect(0,0,canvas.width,canvas.height);
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc((sizePx*scale)/2, (sizePx*scale)/2, (sizePx*scale)/2, 0, Math.PI*2);
-            ctx.closePath();
-            ctx.clip();
-            // cover image
-            const ratio = Math.max((sizePx*scale) / img.width, (sizePx*scale) / img.height);
-            const w = img.width * ratio;
-            const h = img.height * ratio;
-            ctx.drawImage(img, ((sizePx*scale) - w)/2, ((sizePx*scale) - h)/2, w, h);
-            ctx.restore();
-            return canvas.toDataURL('image/png');
-          };
-
-          const size = 104; // slightly larger photo
-          const x = pdfWidth - sideMargin - size;
-          const y = margin;
-
-          const circularUrl = await toCircularDataUrl(dataUrl, size);
-          // draw image first, then a subtle border ring
-          pdf.addImage(circularUrl, 'PNG', x, y, size, size, undefined, 'FAST');
-          pdf.setDrawColor('#d1d5db');
-          pdf.setLineWidth(1.2);
-          pdf.circle(x + size/2, y + size/2, size/2, 'S');
-          return size;
-        } catch {
-          return 0;
-        }
-      };
-
-      // Header Section with aligned layout (text block vertically centered to photo)
-      const photoSize = await addProfilePhoto();
-      const headerStartY = margin;
-      const photoCenterY = headerStartY + (photoSize > 0 ? photoSize / 2 : 0);
-
-      // Compute text block height
-      const nameLineHeight = 26;
-      const titleExists = Boolean(cvData.title);
-      const titleLineHeight = 18;
-      const contactExists = Boolean(cvData.phone || cvData.email);
-      const contactLineHeight = 14;
-      let textBlockHeight = nameLineHeight;
-      if (titleExists) textBlockHeight += 8 + titleLineHeight; // spacing + line
-      if (contactExists) textBlockHeight += 14 + contactLineHeight; // spacing + line
-
-      // Determine first baseline so the block is vertically centered relative to photo
-      let firstBaselineY = headerStartY + nameLineHeight; // default when no photo
-      if (photoSize > 0) {
-        const topY = photoCenterY - (textBlockHeight / 2);
-        firstBaselineY = topY + nameLineHeight;
-      }
-
-      // Draw name
-      pdf.setFont('times', 'bold');
-      pdf.setFontSize(24);
-      pdf.setTextColor(THEME_TEXT[0], THEME_TEXT[1], THEME_TEXT[2]);
-      let textY = firstBaselineY;
-      pdf.text(cvData.name || 'Your Name', sideMargin, textY);
-
-      // Draw title
-      if (titleExists) {
-        textY += 8 + titleLineHeight;
-        pdf.setFont('times', 'bold');
-        pdf.setFontSize(16);
-        pdf.setTextColor(55, 65, 81); // #374151
-        pdf.text(cvData.title, sideMargin, textY);
-      }
-
-      // Draw contact
-      if (contactExists) {
-        textY += 14 + contactLineHeight;
-        pdf.setFont('times', 'normal');
-        pdf.setFontSize(11);
-        pdf.setTextColor(THEME_MUTED[0], THEME_MUTED[1], THEME_MUTED[2]);
-        const contactInfo = [];
-        if (cvData.phone) contactInfo.push(`Phone: ${cvData.phone}`);
-        if (cvData.email) contactInfo.push(`Email: ${cvData.email}`);
-        pdf.text(contactInfo.join('  |  '), sideMargin, textY);
-      }
-
-      const headerBottom = Math.max(textY, headerStartY + photoSize);
-      currentY = headerBottom + 18; // a bit more room before first section
-
-      // Subtle divider under header
-      addHorizontalLine(currentY, contentWidth, '#e5e7eb');
-      currentY += 12;
-
-      // Summary Section
-      if (cvData.summary) {
-        addSectionHeader(t('summary'));
-        addText(cvData.summary, 11, false, [55, 65, 81]);
-        currentY += 8;
-      }
-
-      // Education Section
-      if (cvData.education && cvData.education.length > 0) {
-        addSectionHeader(t('education'));
-        cvData.education.forEach((edu) => {
-          if (edu.degree || edu.university) {
-            // Degree and University
-            const educationLine = `${edu.degree || '[Degree]'} | ${edu.university || '[University]'}`;
-            addText(educationLine, 12, true, THEME_TEXT);
-            currentY += 2;
-            
-            // Location and Year
-            const locationYear = [];
-            if (edu.cityState) locationYear.push(edu.cityState);
-            if (edu.year) locationYear.push(edu.year);
-            if (locationYear.length > 0) {
-              addText(locationYear.join(' • '), 10, false, THEME_MUTED);
-            }
-            
-            // Add spacing between education entries
-            currentY += itemSpacing;
-          }
-        });
-      }
-
-      // Helper function to estimate height needed for an experience entry
-      const estimateExperienceHeight = (exp) => {
-        let estimatedHeight = 0;
-        
-        const jobTitle = exp.jobTitle && !exp.jobTitle.includes('[Job Title]') ? exp.jobTitle : '';
-        const company = exp.company && !exp.company.includes('[Company') ? exp.company : '';
-        const cityState = exp.cityState && !exp.cityState.includes('[City') ? exp.cityState : '';
-        const dates = exp.dates && !exp.dates.includes('[Start Date]') ? exp.dates : '';
-        
-        if (jobTitle || company) {
-          // Job title line (may wrap)
-          const jobParts = [];
-          if (jobTitle) jobParts.push(jobTitle);
-          if (company) jobParts.push(company);
-          if (jobParts.length > 0) {
-            pdf.setFont('times', 'bold');
-            pdf.setFontSize(12);
-            const jobLines = pdf.splitTextToSize(jobParts.join(' | '), contentWidth);
-            estimatedHeight += jobLines.length * lineHeight;
-            estimatedHeight += 1; // spacing after title (1pt)
-          }
-          
-          // Location and dates line (may wrap)
-          const locationDates = [];
-          if (cityState) locationDates.push(cityState);
-          if (dates) locationDates.push(dates);
-          if (locationDates.length > 0) {
-            pdf.setFont('times', 'normal');
-            pdf.setFontSize(10);
-            const locationLines = pdf.splitTextToSize(locationDates.join(' • '), contentWidth);
-            estimatedHeight += locationLines.length * lineHeight;
-            estimatedHeight += 4; // spacing after location (4pt)
-          }
-          
-          // Responsibilities - each responsibility may wrap, include spacing
-          if (exp.responsibilities && exp.responsibilities.length > 0) {
-            pdf.setFont('times', 'normal');
-            pdf.setFontSize(10);
-            exp.responsibilities.forEach(resp => {
-              const original = typeof resp === 'string' ? resp : String(resp || '');
-              const clean = original.replace(/\s+/g, ' ').trim();
-              if (clean) {
-                const respLines = pdf.splitTextToSize(clean, contentWidth);
-                estimatedHeight += Math.max(1, respLines.length) * lineHeight + 2; // +2 for spacing after each
-              }
-            });
-          }
-          
-          estimatedHeight += itemSpacing; // spacing after entry
-        }
-        
-        return estimatedHeight;
-      };
-
-      // Helper to normalize "Present"/"obecnie" label according to export language
-      const normalizeDatesForLanguage = (datesStr) => localizeDates(datesStr, language);
-
-      // Professional Experience Section
-      if (cvData.experience && cvData.experience.length > 0) {
-        // Filter out empty experiences or those with only placeholder values
-        const validExperiences = cvData.experience.filter(exp => {
-          const hasJobTitle = exp.jobTitle && exp.jobTitle.trim() && !exp.jobTitle.includes('[Job Title]');
-          const hasCompany = exp.company && exp.company.trim() && !exp.company.includes('[Company');
-          return hasJobTitle || hasCompany;
-        });
-        
-        if (validExperiences.length > 0) {
-          addSectionHeader(t('experience'));
-          validExperiences.forEach((exp, index) => {
-            const jobTitle = exp.jobTitle && !exp.jobTitle.includes('[Job Title]') ? exp.jobTitle : '';
-            const company = exp.company && !exp.company.includes('[Company') ? exp.company : '';
-            const cityState = exp.cityState && !exp.cityState.includes('[City') ? exp.cityState : '';
-            const rawDates = exp.dates && !exp.dates.includes('[Start Date]') ? exp.dates : '';
-            const dates = normalizeDatesForLanguage(rawDates);
-            
-            // Only show if we have at least jobTitle or company
-            if (jobTitle || company) {
-              // Check if we have enough space for this experience entry
-              // If not, move to next page
-              const estimatedHeight = estimateExperienceHeight(exp);
-              const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-              const availableSpace = bottom - currentY;
-              const pageHeight = pdfHeight - (margin + pageBreakMargin) - bottomMargin;
-              
-              // Add larger buffer: at least 6 lines or 25% of estimated height, whichever is larger
-              // This ensures we have plenty of space and prevents awkward breaks
-              const buffer = Math.max(lineHeight * 6, estimatedHeight * 0.25);
-              const minSpaceNeeded = estimatedHeight + buffer;
-              
-              // Also check if we're too close to the bottom (less than 25% of page height remaining)
-              // If so, move to next page to avoid starting entries too close to page end
-              const minRemainingSpace = pageHeight * 0.25;
-              
-              // Move to next page if:
-              // 1. Not enough space for entry + buffer, OR
-              // 2. Less than 25% of page height remaining (too close to bottom)
-              if (currentY + minSpaceNeeded > bottom || availableSpace < minRemainingSpace) {
-                // Not enough space - move to next page
-                pdf.addPage();
-                currentY = margin + pageBreakMargin; // Add extra margin at top of new page
-                drawLeftGuide();
-              }
-              
-              // Job Title and Company
-              const jobParts = [];
-              if (jobTitle) jobParts.push(jobTitle);
-              if (company) jobParts.push(company);
-              if (jobParts.length > 0) {
-                // Check space for job title before adding
-                pdf.setFont('times', 'bold');
-                pdf.setFontSize(12);
-                const jobLines = pdf.splitTextToSize(jobParts.join(' | '), contentWidth);
-                const jobHeight = jobLines.length * lineHeight + 1; // +1 for spacing
-                const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-                if (currentY + jobHeight > bottom) {
-                  pdf.addPage();
-                  currentY = margin + pageBreakMargin; // Add extra margin at top
-                  drawLeftGuide();
-                }
-                addText(jobParts.join(' | '), 12, true, THEME_TEXT);
-                currentY += 1;
-              }
-              
-              // Location and Dates
-              const locationDates = [];
-              if (cityState) locationDates.push(cityState);
-              if (dates) locationDates.push(dates);
-              if (locationDates.length > 0) {
-                // Check space for location/dates before adding
-                pdf.setFont('times', 'normal');
-                pdf.setFontSize(10);
-                const locationLines = pdf.splitTextToSize(locationDates.join(' • '), contentWidth);
-                const locationHeight = locationLines.length * lineHeight + 4; // +4 for spacing
-                const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-                if (currentY + locationHeight > bottom) {
-                  pdf.addPage();
-                  currentY = margin + pageBreakMargin; // Add extra margin at top
-                  drawLeftGuide();
-                }
-                addText(locationDates.join(' • '), 10, false, THEME_MUTED);
-              }
-              currentY += 4;
-              
-              // Responsibilities with proper bullet points
-              if (exp.responsibilities && exp.responsibilities.length > 0) {
-                // Before starting responsibilities, check if we have space for ALL of them
-                // Estimate total height needed for all responsibilities
-                pdf.setFont('times', 'normal');
-                pdf.setFontSize(10);
-                let totalRespHeight = 0;
-                exp.responsibilities.forEach(resp => {
-                  const original = typeof resp === 'string' ? resp : String(resp || '');
-                  const clean = original.replace(/\s+/g, ' ').trim();
-                  if (clean) {
-                    const respLines = pdf.splitTextToSize(clean, contentWidth);
-                    totalRespHeight += Math.max(1, respLines.length) * lineHeight + 2; // +2 for spacing
-                  }
-                });
-                
-                const bottom = pdfHeight - bottomMargin; // Use larger bottom margin
-                // If we don't have space for all responsibilities, move to next page
-                if (currentY + totalRespHeight > bottom - (lineHeight * 2)) {
-                  pdf.addPage();
-                  currentY = margin + pageBreakMargin; // Add extra margin at top
-                  drawLeftGuide();
-                }
-                
-                // Now add each bullet point or blank line (addBulletParagraph will check space for each)
-                exp.responsibilities.forEach(resp => {
-                  const original = typeof resp === 'string' ? resp : String(resp || '');
-                  const clean = original.replace(/\s+/g, ' ').trim();
-                  if (clean) {
-                    addBulletParagraph(clean, 10, [55, 65, 81]);
-                  }
-                });
-              }
-              
-              // Add spacing between experience entries (reduced)
-              if (index < validExperiences.length - 1) {
-                currentY += itemSpacing;
-              }
-            }
-          });
-        }
-      }
-
-      // Skills Section
-      if (cvData.skills) {
-        const hasSection = (sectionId) => {
-          if (sectionId === 'technical') return cvData.skills.technical && cvData.skills.technical !== null;
-          if (sectionId === 'soft') return cvData.skills.soft && cvData.skills.soft !== null;
-          if (sectionId === 'languages') return cvData.skills.languages && cvData.skills.languages !== null;
-          if (sectionId.startsWith('custom-')) {
-            const idx = parseInt(sectionId.split('-')[1]);
-            return cvData.skills.custom?.[idx]?.title && cvData.skills.custom[idx].content;
-          }
-          return false;
-        };
-
-        const getSectionTitle = (sectionId) => {
-          if (sectionId === 'technical') return t('technicalSkills');
-          if (sectionId === 'soft') return t('softSkills');
-          if (sectionId === 'languages') return t('languages');
-          if (sectionId.startsWith('custom-')) {
-            const idx = parseInt(sectionId.split('-')[1]);
-            return cvData.skills.custom?.[idx]?.title || '';
-          }
-          return '';
-        };
-
-        const getSectionContent = (sectionId) => {
-          if (sectionId === 'technical') return cvData.skills.technical;
-          if (sectionId === 'soft') return cvData.skills.soft;
-          if (sectionId === 'languages') return cvData.skills.languages;
-          if (sectionId.startsWith('custom-')) {
-            const idx = parseInt(sectionId.split('-')[1]);
-            return cvData.skills.custom?.[idx]?.content || '';
-          }
-          return '';
-        };
-
-        const order = cvData.skills.order || ['technical', 'soft', 'languages'];
-        const visibleSections = order.filter(hasSection);
-        
-        if (visibleSections.length > 0) {
-          const sectionTitle = cvData.skills.title || t('competencies');
-          addSectionHeader(sectionTitle);
-          
-          visibleSections.forEach((sectionId) => {
-            const title = getSectionTitle(sectionId);
-            const content = getSectionContent(sectionId);
-            if (title && content) {
-              addText(`${title}:`, 11, true, THEME_TEXT);
-              currentY += 4;
-              addText(content, 10, false, [55, 65, 81]);
-              currentY += itemSpacing;
-            }
-          });
-        }
-      }
-
-      return { blob: pdf.output('blob'), fileName };
-
-    } catch (error) {
-      throw new Error('Failed to generate PDF', { cause: error });
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
+    for (const font of fonts) {
+      pdf.addFileToVFS(font.file, font.data);
+      pdf.addFont(font.file, font.name, 'normal');
     }
+
+    const pageWidthPt = pdf.internal.pageSize.getWidth();
+    const pageHeightPt = pdf.internal.pageSize.getHeight();
+    const contentWidthPt = pageWidthPt - PAGE_MARGIN_PT * 2;
+    const contentHeightPt = pageHeightPt - PAGE_MARGIN_PT * 2;
+
+    // Lay out exactly like the on-screen page preview (same breaks, see CVPreview.jsx).
+    // The source content is hidden on screen; make it visible only while measuring.
+    // Everything below runs synchronously, so the browser never paints it.
+    const previousVisibility = content.style.visibility;
+    content.style.visibility = 'visible';
+    let layout;
+    let pageBreaks;
+    let cssToPt;
+    let totalHeight;
+    try {
+      const previewScaleY = content.getBoundingClientRect().height / Math.max(1, content.offsetHeight);
+      const protectedRanges = getProtectedPageRanges(content, 1 / Math.max(previewScaleY, Number.EPSILON));
+      cssToPt = contentWidthPt / content.clientWidth;
+      totalHeight = content.scrollHeight;
+      pageBreaks = getPageBreaks(totalHeight, contentHeightPt / cssToPt, protectedRanges);
+      layout = collectLayout(content);
+    } finally {
+      content.style.visibility = previousVisibility;
+    }
+
+    const pageStarts = [0, ...pageBreaks];
+    const pageEnds = [...pageBreaks, Math.max(totalHeight, pageStarts[pageStarts.length - 1] + 1)];
+    const pageOf = (y) => {
+      for (let i = pageEnds.length - 1; i >= 0; i--) if (y >= pageStarts[i]) return i;
+      return 0;
+    };
+    const toX = (x) => PAGE_MARGIN_PT + x * cssToPt;
+    const toY = (y, page) => PAGE_MARGIN_PT + (y - pageStarts[page]) * cssToPt;
+
+    for (let i = 1; i < pageStarts.length; i++) pdf.addPage();
+
+    // Backgrounds and borders, split across pages where they cross a break.
+    for (const box of layout.boxes) {
+      for (let page = 0; page < pageStarts.length; page++) {
+        const top = Math.max(box.top, pageStarts[page]);
+        const bottom = Math.min(box.bottom, pageEnds[page]);
+        if (bottom <= top) continue;
+        pdf.setPage(page + 1);
+        const [r, g, b, alpha] = box.color;
+        // Blend translucent colors onto the white page.
+        const mix = (c) => Math.round(255 - (255 - c) * alpha);
+        pdf.setFillColor(mix(r), mix(g), mix(b));
+        pdf.rect(toX(box.left), toY(top, page), (box.right - box.left) * cssToPt, (bottom - top) * cssToPt, 'F');
+      }
+    }
+
+    for (const image of layout.images) {
+      let dataUrl;
+      try {
+        dataUrl = renderImage(image);
+      } catch (error) {
+        // A cross-origin photo without CORS headers cannot be read back from a canvas.
+        console.warn('PDF export: could not embed the photo', error);
+        continue;
+      }
+      const page = pageOf((image.rect.top + image.rect.bottom) / 2);
+      pdf.setPage(page + 1);
+      pdf.addImage(dataUrl, 'JPEG', toX(image.rect.left), toY(image.rect.top, page),
+        (image.rect.right - image.rect.left) * cssToPt, (image.rect.bottom - image.rect.top) * cssToPt,
+        undefined, 'FAST');
+    }
+
+    for (const run of layout.runs) {
+      const page = pageOf((run.top + run.bottom) / 2);
+      pdf.setPage(page + 1);
+      const fontSizePt = run.fontSize * cssToPt;
+      pdf.setFont(run.pdfFont, 'normal');
+      pdf.setFontSize(fontSizePt);
+      const [r, g, b, alpha] = run.color;
+      const mix = (c) => Math.round(255 - (255 - c) * alpha);
+      pdf.setTextColor(mix(r), mix(g), mix(b));
+
+      // Stretch or shrink letter spacing slightly so the line has the browser's width
+      // (kerning and CSS letter-spacing are not applied by the PDF text operator).
+      const targetWidth = (run.right - run.left) * cssToPt;
+      const naturalWidth = pdf.getTextWidth(run.text);
+      const gaps = [...run.text].length - 1;
+      let charSpace = gaps > 0 ? (targetWidth - naturalWidth) / gaps : 0;
+      if (Math.abs(charSpace) > fontSizePt * 0.15) charSpace = 0;
+
+      pdf.text(run.text, toX(run.left), toY(run.baseline, page), {
+        baseline: 'alphabetic',
+        ...(Math.abs(charSpace) > 0.001 ? { charSpace } : {}),
+      });
+    }
+
+    const name = String(cvData.name ?? '').trim();
+    pdf.setProperties({
+      title: name ? `${name} – CV` : 'CV',
+      subject: language === 'pl' ? 'Życiorys' : 'Curriculum Vitae',
+      author: name,
+      creator: 'CV Builder',
+    });
+    pdf.setLanguage(language === 'pl' ? 'pl-PL' : 'en-US');
+
+    return { blob: pdf.output('blob'), fileName };
   }
 }

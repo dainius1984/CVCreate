@@ -1,7 +1,15 @@
 @import "tailwindcss";
 
-/* Hex color overrides for PDF capture (html2canvas can't parse oklch) */
-#cv-preview { background-color: #ffffff !important; color: #111827 !important; }
+/* CV font: the same files are embedded in the exported PDF (see utils/pdfExporter.jsx),
+   so the preview and the PDF use identical glyph metrics. */
+@font-face { font-family: 'CV Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/Inter-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'CV Inter'; font-style: italic; font-weight: 400; font-display: swap; src: url('/fonts/Inter-Italic.woff2') format('woff2'); }
+@font-face { font-family: 'CV Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/Inter-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'CV Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/Inter-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'CV Inter'; font-style: normal; font-weight: 800; font-display: swap; src: url('/fonts/Inter-ExtraBold.woff2') format('woff2'); }
+
+/* Hex color overrides for the CV preview */
+#cv-preview { background-color: #ffffff !important; color: #111827 !important; font-family: 'CV Inter', ui-sans-serif, system-ui, sans-serif; }
 #cv-preview .bg-white { background-color: #ffffff !important; }
 #cv-preview .text-gray-800 { color: #1f2937 !important; }
 #cv-preview .text-gray-700 { color: #374151 !important; }
