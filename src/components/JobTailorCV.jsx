@@ -9,13 +9,13 @@ const copy = {
   en: {
     open: 'Tailor CV to a job ad',
     title: 'Tailor CV to a job ad',
-    instructions: 'Paste the job ad. The writer agent drafts a CV for it from your current CV, then the editor agent checks the facts and polishes the wording.',
+    instructions: 'Paste the job ad. The writer agent writes a CV for it from your jobs (from the current CV, or from CV settings if the CV has none), then the editor agent checks and polishes it. Review the bullets before sending.',
     label: 'Job ad',
     start: 'Create tailored CV', working: 'Agents are working…', close: 'Cancel',
     writer: 'Writer', editor: 'Editor',
     drafting: 'Writing the draft…', revising: 'Revising the draft…', reviewing: 'Reviewing and polishing…',
     approved: 'Approved', changes: 'Asked for changes',
-    result: 'Tailored CV', missing: 'Requirements your CV does not show (add them only if true)',
+    result: 'Tailored CV', missing: 'Check before sending (the AI wrote or guessed these)',
     apply: 'Apply to CV',
     applyNotice: 'Applying replaces the title, summary, experience, education and the three skill groups. Contact details, photo and custom sections stay.',
     signedOut: 'Sign in to use the AI agents.',
@@ -27,13 +27,13 @@ const copy = {
   pl: {
     open: 'Dopasuj CV do ogłoszenia',
     title: 'Dopasuj CV do ogłoszenia',
-    instructions: 'Wklej ogłoszenie o pracę. Agent-autor napisze pod nie CV na bazie Twojego obecnego CV, a agent-redaktor sprawdzi fakty i dopracuje sformułowania.',
+    instructions: 'Wklej ogłoszenie o pracę. Agent-autor napisze pod nie CV na bazie Twoich prac (z obecnego CV, a jeśli go brak, z Ustawień CV), a agent-redaktor je sprawdzi i dopracuje. Przejrzyj punkty przed wysłaniem.',
     label: 'Ogłoszenie o pracę',
     start: 'Stwórz dopasowane CV', working: 'Agenci pracują…', close: 'Anuluj',
     writer: 'Autor', editor: 'Redaktor',
     drafting: 'Pisze wersję roboczą…', revising: 'Poprawia wersję roboczą…', reviewing: 'Sprawdza i dopracowuje…',
     approved: 'Zatwierdzone', changes: 'Prosi o poprawki',
-    result: 'Dopasowane CV', missing: 'Wymagania, których Twoje CV nie pokazuje (dodaj je tylko, jeśli są prawdą)',
+    result: 'Dopasowane CV', missing: 'Sprawdź przed wysłaniem (AI to dopisało lub zgadło)',
     apply: 'Zastosuj w CV',
     applyNotice: 'Zastosowanie zastąpi stanowisko, podsumowanie, doświadczenie, wykształcenie i trzy grupy umiejętności. Dane kontaktowe, zdjęcie i własne sekcje zostaną.',
     signedOut: 'Zaloguj się, aby użyć agentów AI.',
@@ -66,6 +66,23 @@ const cvForAI = (cv) => ({
     languages: cv.skills?.languages || '',
   },
 });
+
+const hasJobs = (experience = []) => experience.some(entry => entry.company?.trim() && !entry.company.startsWith('['));
+
+// Fill what the CV lacks (jobs, languages) from the user's saved CV settings.
+async function withSavedDefaults(cv, userId) {
+  if (hasJobs(cv.experience) && cv.skills.languages.trim()) return cv;
+  const { data } = await supabase.from('cv_defaults').select('settings').eq('user_id', userId).maybeSingle();
+  const settings = data?.settings ?? {};
+  const next = { ...cv, skills: { ...cv.skills } };
+  if (!hasJobs(cv.experience) && Array.isArray(settings.experience) && hasJobs(settings.experience)) {
+    next.experience = settings.experience
+      .filter(entry => entry.company?.trim())
+      .map(({ jobTitle = '', company = '', cityState = '', dates = '' }) => ({ jobTitle, company, cityState, dates, responsibilities: [] }));
+  }
+  if (!cv.skills.languages.trim() && typeof settings.languages === 'string') next.skills.languages = settings.languages;
+  return next;
+}
 
 async function callStep(body) {
   const { data, error } = await supabase.functions.invoke('tailor-cv', { body });
@@ -100,7 +117,7 @@ const JobTailorCV = ({ language, cvData, onApply }) => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error(labels.signedOut);
 
-      const cv = cvForAI(cvData);
+      const cv = await withSavedDefaults(cvForAI(cvData), session.user.id);
       let draft = null;
       let missing = [];
       let feedback = [];
