@@ -39,6 +39,12 @@ function createCV(defaults) {
   if (isCVDefaultActive(defaults, 'education') && defaults.education?.length) {
     next.education = defaults.education.map(entry => ({ ...entry }));
   }
+  if (isCVDefaultActive(defaults, 'experience') && defaults.experience?.length) {
+    next.experience = defaults.experience.map(entry => ({ ...entry, responsibilities: [] }));
+  }
+  if (isCVDefaultActive(defaults, 'languages') && defaults.languages) {
+    next.skills = { ...initialCVData.skills, languages: defaults.languages };
+  }
   return next;
 }
 
@@ -309,9 +315,36 @@ export const useCVData = () => {
     });
   };
 
+  // Apply a CV tailored to a job ad. Replaces the written content (title, summary,
+  // experience, education, the three skill groups); keeps contact details, photo,
+  // custom skill sections and layout.
+  const applyTailoredCV = (fields) => {
+    const hasText = (value) => String(value ?? '').trim().length > 0;
+    setCvData(prev => {
+      const next = { ...prev, skills: { ...prev.skills } };
+      for (const key of ['title', 'summary']) {
+        if (typeof fields[key] === 'string') next[key] = fields[key];
+      }
+      for (const key of ['name', 'email', 'phone']) {
+        if (hasText(fields[key]) && (!hasText(prev[key]) || prev[key] === initialCVData[key])) next[key] = fields[key];
+      }
+      if (Array.isArray(fields.experience)) next.experience = fields.experience;
+      if (Array.isArray(fields.education) && fields.education.length) next.education = fields.education;
+      for (const key of ['technical', 'soft', 'languages']) {
+        const value = fields.skills?.[key];
+        if (typeof value !== 'string') continue;
+        next.skills[key] = value;
+        next.skills.order ??= initialCVData.skills.order;
+        if (hasText(value) && !next.skills.order.includes(key)) next.skills.order = [...next.skills.order, key];
+      }
+      return next;
+    });
+  };
+
   return {
     cvData,
     startCV,
+    applyTailoredCV,
     handleDataChange,
     handleAddResponsibility,
     handleRemoveResponsibility,

@@ -3,6 +3,10 @@ import { useLanguage } from '../contexts/LanguageContext.jsx';
 import { isCVDefaultActive } from '../utils/cvDefaults.js';
 
 const emptyEducation = { degree: '', university: '', cityState: '', year: '' };
+const emptyExperience = { jobTitle: '', company: '', cityState: '', dates: '' };
+const trimEntries = (entries, empty) => (entries || []).map(entry => Object.fromEntries(
+  Object.keys(empty).map(key => [key, entry[key]?.trim() || '']),
+)).filter(entry => Object.values(entry).some(Boolean));
 const input = 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2';
 const button = 'rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50';
 const secondary = `${button} bg-gray-100 text-gray-800 hover:bg-gray-200`;
@@ -35,6 +39,7 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
   const busy = saving || readingPhoto;
   const draft = edits ?? settings ?? {};
   const education = draft.education || [];
+  const experience = draft.experience || [];
 
   const open = () => {
     setEdits(null);
@@ -49,6 +54,38 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
         checked={isCVDefaultActive(draft, key)} onChange={() => toggle(key)} className="accent-blue-600" />
       {isCVDefaultActive(draft, key) ? (pl ? 'Aktywne' : 'Active') : (pl ? 'Nieaktywne' : 'Inactive')}
     </label>
+  );
+  const renderList = (field, entries, empty, heading, addLabel, placeholders = {}) => (
+    <section className="rounded-lg border border-gray-200 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-medium">{heading}</h3>
+        {renderSwitch(field, heading)}
+      </div>
+      {entries.map((entry, index) => (
+        <div key={index} className="mt-3 rounded-md bg-gray-50 p-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {Object.keys(empty).map(key => (
+              <label key={key} className="text-sm">
+                {t(key)}
+                <input type="text" maxLength={254} className={input} value={entry[key] || ''}
+                  placeholder={placeholders[key]}
+                  onChange={event => change(field, entries.map((item, itemIndex) =>
+                    itemIndex === index ? { ...item, [key]: event.target.value } : item,
+                  ))} />
+              </label>
+            ))}
+          </div>
+          <button type="button" className="mt-2 text-sm text-red-700"
+            onClick={() => change(field, entries.filter((_, itemIndex) => index !== itemIndex))}>
+            {pl ? 'Usuń wpis' : 'Remove entry'}
+          </button>
+        </div>
+      ))}
+      <button type="button" className={`${secondary} mt-3`}
+        onClick={() => change(field, [...entries, { ...empty }])}>
+        {addLabel}
+      </button>
+    </section>
   );
   const readPhoto = async (event) => {
     const file = event.target.files?.[0];
@@ -75,9 +112,9 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
         name: draft.name?.trim() || '',
         email: draft.email?.trim() || '',
         phone: draft.phone?.trim() || '',
-        education: education.map(entry => Object.fromEntries(
-          Object.keys(emptyEducation).map(key => [key, entry[key]?.trim() || '']),
-        )).filter(entry => Object.values(entry).some(Boolean)),
+        languages: draft.languages?.trim() || '',
+        education: trimEntries(education, emptyEducation),
+        experience: trimEntries(experience, emptyExperience),
       });
       if (message) setError(message);
       else dialog.current?.close();
@@ -154,35 +191,19 @@ export default function CVDefaultsSettings({ settings, loadError, onRetry, onSav
                   <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block max-w-full" onChange={readPhoto} />
                 </label>
               </section>
-              <section className="rounded-lg border border-gray-200 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-medium">{t('education')}</h3>
-                  {renderSwitch('education', t('education'))}
-                </div>
-                {education.map((entry, index) => (
-                  <div key={index} className="mt-3 rounded-md bg-gray-50 p-3">
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {Object.keys(emptyEducation).map(key => (
-                        <label key={key} className="text-sm">
-                          {t(key)}
-                          <input type="text" maxLength={254} className={input} value={entry[key] || ''}
-                            onChange={event => change('education', education.map((item, itemIndex) =>
-                              itemIndex === index ? { ...item, [key]: event.target.value } : item,
-                            ))} />
-                        </label>
-                      ))}
-                    </div>
-                    <button type="button" className="mt-2 text-sm text-red-700"
-                      onClick={() => change('education', education.filter((_, itemIndex) => index !== itemIndex))}>
-                      {pl ? 'Usuń wpis' : 'Remove entry'}
-                    </button>
-                  </div>
-                ))}
-                <button type="button" className={`${secondary} mt-3`}
-                  onClick={() => change('education', [...education, { ...emptyEducation }])}>
-                  {t('addEducation')}
-                </button>
-              </section>
+              {renderList('experience', experience, emptyExperience, t('experience'), t('addExperience'), {
+                dates: pl ? 'np. Czerwiec 2022 - obecnie' : 'e.g. June 2022 - Present',
+              })}
+              {renderList('education', education, emptyEducation, t('education'), t('addEducation'))}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+                <label className="text-sm font-medium">
+                  {t('languages')}
+                  <input type="text" maxLength={254} className={input} value={draft.languages || ''}
+                    placeholder={pl ? 'np. Angielski (ojczysty), Niemiecki (B1)' : 'e.g. English (native), German (B1)'}
+                    onChange={event => change('languages', event.target.value)} />
+                </label>
+                <div className="pb-2">{renderSwitch('languages', t('languages'))}</div>
+              </div>
             </fieldset>
           )}
           {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}

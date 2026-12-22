@@ -58,6 +58,7 @@ const AppContent = () => {
     handleMoveSkillSection,
     importCVData,
     importPastedCV,
+    applyTailoredCV,
   } = useCVData();
 
   const sectionOrder = cvData.sectionOrder || ['summary', 'education', 'experience', 'skills'];
@@ -456,6 +457,7 @@ const AppContent = () => {
         handlePdfExport={handlePdfExport}
         importCVData={importCVData}
         importPastedCV={importPastedCV}
+        applyTailoredCV={applyTailoredCV}
         onStartNewCV={onStartNewCV}
         newCVDisabled={cloudLoading || Boolean(userId && !cvDefaults && !defaultsError)}
       />

@@ -5,6 +5,7 @@ import SaveAsPdfButton from '../assets/SaveAsPdfButton.jsx';
 import ExportJsonButton from '../assets/ExportJsonButton.jsx';
 import ImportJsonButton from '../assets/ImportJsonButton.jsx';
 import PasteCVImport from './PasteCVImport.jsx';
+import JobTailorCV from './JobTailorCV.jsx';
 
 const CVBuilderLayout = ({ 
   cvData, 
@@ -28,6 +29,7 @@ const CVBuilderLayout = ({
   handlePdfExport, 
   importCVData,
   importPastedCV,
+  applyTailoredCV,
   onStartNewCV,
   newCVDisabled,
 }) => {
@@ -192,6 +194,7 @@ const CVBuilderLayout = ({
           <ExportJsonButton data={cvData} fileName={`${cvData.name.replace(/\s/g, '_') || 'cv'}_data.json`} />
           <ImportJsonButton onImport={importCVData} />
           <PasteCVImport language={language} onImport={importPastedCV} />
+          <JobTailorCV language={language} cvData={cvData} onApply={applyTailoredCV} />
         </div>
       </div>
     </div>
