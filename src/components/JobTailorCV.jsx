@@ -1,19 +1,21 @@
 import { useId, useRef, useState } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 
-// Two AI agents tailor the CV to a job ad: the writer drafts, the editor reviews and
-// polishes, and the writer revises once if the editor asks for it.
+// Three AI agents write the CV from a job ad that describes the user's own work: the analyst
+// builds a career profile, the writer turns it into the CV, the editor reviews and polishes,
+// and the writer revises once if the editor asks for it.
 const MAX_REVISIONS = 1;
 
 const copy = {
   en: {
     open: 'Tailor CV to a job ad',
     title: 'Tailor CV to a job ad',
-    instructions: 'Paste the job ad. The writer agent writes a CV for it from your jobs (from the current CV, or from CV settings if the CV has none), then the editor agent checks and polishes it. Review the bullets before sending.',
+    instructions: 'Paste a job ad that describes the work you do. The analyst builds your career from it (using your jobs from the CV or CV settings), the writer turns it into a CV, and the editor polishes it. Review the bullets before sending.',
     label: 'Job ad',
     start: 'Create tailored CV', working: 'Agents are working…', close: 'Cancel',
-    writer: 'Writer', editor: 'Editor',
-    drafting: 'Writing the draft…', revising: 'Revising the draft…', reviewing: 'Reviewing and polishing…',
+    analyst: 'Analyst', writer: 'Writer', editor: 'Editor',
+    profiling: 'Building your career profile…',
+    drafting: 'Writing the CV…', revising: 'Revising the draft…', reviewing: 'Reviewing and polishing…',
     approved: 'Approved', changes: 'Asked for changes',
     result: 'Tailored CV', missing: 'Check before sending (the AI wrote or guessed these)',
     apply: 'Apply to CV',
@@ -27,11 +29,12 @@ const copy = {
   pl: {
     open: 'Dopasuj CV do ogłoszenia',
     title: 'Dopasuj CV do ogłoszenia',
-    instructions: 'Wklej ogłoszenie o pracę. Agent-autor napisze pod nie CV na bazie Twoich prac (z obecnego CV, a jeśli go brak, z Ustawień CV), a agent-redaktor je sprawdzi i dopracuje. Przejrzyj punkty przed wysłaniem.',
+    instructions: 'Wklej ogłoszenie opisujące pracę, którą wykonujesz. Analityk zbuduje z niego Twoją karierę (na Twoich pracach z CV lub Ustawień CV), autor zamieni ją na CV, a redaktor dopracuje. Przejrzyj punkty przed wysłaniem.',
     label: 'Ogłoszenie o pracę',
     start: 'Stwórz dopasowane CV', working: 'Agenci pracują…', close: 'Anuluj',
-    writer: 'Autor', editor: 'Redaktor',
-    drafting: 'Pisze wersję roboczą…', revising: 'Poprawia wersję roboczą…', reviewing: 'Sprawdza i dopracowuje…',
+    analyst: 'Analityk', writer: 'Autor', editor: 'Redaktor',
+    profiling: 'Buduje profil Twojej kariery…',
+    drafting: 'Pisze CV…', revising: 'Poprawia CV…', reviewing: 'Sprawdza i dopracowuje…',
     approved: 'Zatwierdzone', changes: 'Prosi o poprawki',
     result: 'Dopasowane CV', missing: 'Sprawdź przed wysłaniem (AI to dopisało lub zgadło)',
     apply: 'Zastosuj w CV',
@@ -118,14 +121,17 @@ const JobTailorCV = ({ language, cvData, onApply }) => {
       if (!session) throw new Error(labels.signedOut);
 
       const cv = await withSavedDefaults(cvForAI(cvData), session.user.id);
+      addEntry({ agent: 'analyst', text: labels.profiling, pending: true });
+      const profile = await callStep({ step: 'profile', jobAd, cv });
+      finishEntry({ text: profile.message });
+      const missing = profile.toCheck || [];
+
       let draft = null;
-      let missing = [];
       let feedback = [];
       for (let round = 0; round <= MAX_REVISIONS; round++) {
         addEntry({ agent: 'writer', text: round === 0 ? labels.drafting : labels.revising, pending: true });
-        const written = await callStep({ step: 'draft', jobAd, cv, draft, feedback });
+        const written = await callStep({ step: 'draft', jobAd, cv, profile, draft, feedback });
         draft = written.cv;
-        missing = written.missing || [];
         finishEntry({ text: written.message });
 
         addEntry({ agent: 'editor', text: labels.reviewing, pending: true });
@@ -189,9 +195,9 @@ const JobTailorCV = ({ language, cvData, onApply }) => {
         {log.length > 0 && (
           <ol aria-live="polite" className="mt-4 space-y-2 text-sm">
             {log.map((entry, index) => (
-              <li key={index} className={`rounded-lg p-3 ${entry.agent === 'writer' ? 'bg-blue-50' : 'bg-emerald-50'}`}>
+              <li key={index} className={`rounded-lg p-3 ${{ analyst: 'bg-violet-50', writer: 'bg-blue-50', editor: 'bg-emerald-50' }[entry.agent]}`}>
                 <p className="font-semibold">
-                  {entry.agent === 'writer' ? labels.writer : labels.editor}
+                  {labels[entry.agent]}
                   {entry.verdict !== undefined && (
                     <span className={`ml-2 font-normal ${entry.verdict ? 'text-emerald-700' : 'text-amber-700'}`}>
                       · {entry.verdict ? labels.approved : labels.changes}
