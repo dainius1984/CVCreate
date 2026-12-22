@@ -202,17 +202,21 @@ Deno.serve(async (request) => {
 
   try {
     let result;
+    const notes = Array.isArray(feedback) && feedback.length > 0
+      ? `<feedback>\n${feedback.map((item: unknown) => `- ${String(item)}`).join('\n')}\n</feedback>`
+      : '';
     if (step === 'profile') {
+      if (notes && profile) {
+        sections.push(`<your_previous_profile>\n${profileJson}\n</your_previous_profile>`, notes,
+          'Revise your profile to address this feedback from the candidate.');
+      }
       result = await runAgent({ model: 'claude-opus-5-5', system: analystPrompt, schema: profileSchema, content: sections.join('\n\n') });
     } else if (step === 'draft') {
       if (!profile) return reply({ error: 'No career profile.' }, 400);
       sections.push(`<career_profile>\n${profileJson}\n</career_profile>`);
-      if (Array.isArray(feedback) && feedback.length > 0 && draft) {
-        sections.push(
-          `<your_previous_cv>\n${draftJson}\n</your_previous_cv>`,
-          `<editor_feedback>\n${feedback.map((item: unknown) => `- ${String(item)}`).join('\n')}\n</editor_feedback>`,
-          'Revise your CV to address the editor feedback.',
-        );
+      if (notes && draft) {
+        sections.push(`<your_previous_cv>\n${draftJson}\n</your_previous_cv>`, notes,
+          'Revise your CV to address this feedback (from the editor or the candidate).');
       }
       result = await runAgent({ model: 'claude-opus-5-5', system: writerPrompt, schema: draftSchema, content: sections.join('\n\n') });
     } else if (step === 'review') {
