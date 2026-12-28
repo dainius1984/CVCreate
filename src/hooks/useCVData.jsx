@@ -40,7 +40,9 @@ function createCV(defaults) {
     next.education = defaults.education.map(entry => ({ ...entry }));
   }
   if (isCVDefaultActive(defaults, 'experience') && defaults.experience?.length) {
-    next.experience = defaults.experience.map(entry => ({ ...entry, responsibilities: [] }));
+    next.experience = defaults.experience.map(({ jobTitle = '', company = '', cityState = '', dates = '' }) => ({
+      jobTitle, company, cityState, dates, responsibilities: [],
+    }));
   }
   if (isCVDefaultActive(defaults, 'languages') && defaults.languages) {
     next.skills = { ...initialCVData.skills, languages: defaults.languages };
@@ -268,6 +270,7 @@ export const useCVData = () => {
       sectionOrder,
       experience: Array.isArray(data.experience) ? data.experience : [],
       education: Array.isArray(data.education) ? data.education : [],
+      simulation: Boolean(data.simulation),
       skills: data.skills || {
         title: '',
         order: ['technical', 'soft', 'languages'],
@@ -315,28 +318,36 @@ export const useCVData = () => {
     });
   };
 
-  // Apply a CV tailored to a job ad. Replaces the written content (title, summary,
-  // experience, education, the three skill groups); keeps contact details, photo,
-  // custom skill sections and layout.
+  // Apply a CV from the tailoring workflow. Replaces the headline, summary, experience and
+  // the Technical Skills, Soft Skills and Languages fields; keeps contact details, education,
+  // photo, the user's own custom skill sections and layout.
   const applyTailoredCV = (fields) => {
-    const hasText = (value) => String(value ?? '').trim().length > 0;
     setCvData(prev => {
-      const next = { ...prev, skills: { ...prev.skills } };
-      for (const key of ['title', 'summary']) {
-        if (typeof fields[key] === 'string') next[key] = fields[key];
-      }
-      for (const key of ['name', 'email', 'phone']) {
-        if (hasText(fields[key]) && (!hasText(prev[key]) || prev[key] === initialCVData[key])) next[key] = fields[key];
-      }
+      const next = { ...prev, simulation: Boolean(fields.simulation) };
+      if (typeof fields.title === 'string') next.title = fields.title;
+      if (typeof fields.summary === 'string') next.summary = fields.summary;
       if (Array.isArray(fields.experience)) next.experience = fields.experience;
-      if (Array.isArray(fields.education) && fields.education.length) next.education = fields.education;
-      for (const key of ['technical', 'soft', 'languages']) {
-        const value = fields.skills?.[key];
-        if (typeof value !== 'string') continue;
-        next.skills[key] = value;
-        next.skills.order ??= initialCVData.skills.order;
-        if (hasText(value) && !next.skills.order.includes(key)) next.skills.order = [...next.skills.order, key];
-      }
+
+      // Earlier versions stored AI skills as custom sections (ai: true); drop those and
+      // renumber the user's own custom sections in the order list.
+      const previousCustom = prev.skills?.custom || [];
+      const keptIndexes = previousCustom.map((group, index) => (group.ai ? -1 : index)).filter(index => index >= 0);
+      const renumber = new Map(keptIndexes.map((oldIndex, newIndex) => [`custom-${oldIndex}`, `custom-${newIndex}`]));
+      const previousOrder = prev.skills?.order || initialCVData.skills.order;
+      const order = previousOrder
+        .filter(id => !id.startsWith('custom-') || renumber.has(id))
+        .map(id => renumber.get(id) || id);
+      for (const id of ['technical', 'soft', 'languages']) if (!order.includes(id)) order.push(id);
+
+      next.skills = {
+        ...initialCVData.skills,
+        ...prev.skills,
+        technical: typeof fields.technical === 'string' ? fields.technical : prev.skills?.technical || '',
+        soft: typeof fields.soft === 'string' ? fields.soft : prev.skills?.soft || '',
+        languages: typeof fields.languages === 'string' && fields.languages ? fields.languages : prev.skills?.languages || '',
+        custom: keptIndexes.map(index => previousCustom[index]),
+        order,
+      };
       return next;
     });
   };

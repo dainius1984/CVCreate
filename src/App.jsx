@@ -9,6 +9,7 @@ import AuthScreen from './components/AuthScreen.jsx';
 import SaveCVModal from './components/SaveCVModal.jsx';
 import RightCloudDrawer from './components/RightCloudDrawer.jsx';
 import CVDefaultsSettings from './components/CVDefaultsSettings.jsx';
+import { addConfirmedFacts } from './components/tailor/tailorLogic.js';
 
 const cvListColumns = 'id, title, language, position_name, job_url, job_description, updated_at, created_at';
 
@@ -98,6 +99,18 @@ const AppContent = () => {
       if (settings.language === 'pl' || settings.language === 'en') setLanguage(settings.language);
       startCV(settings, true);
     }
+    return '';
+  };
+
+  // Store facts the user confirmed in the tailoring workflow in the master profile, without
+  // resetting the CV that is open in the editor.
+  const saveConfirmedFacts = async (facts) => {
+    if (!supabase || !userId || !cvDefaults) return language === 'pl' ? 'Zaloguj się, aby zapisać profil.' : 'Sign in to save your profile.';
+    const settings = addConfirmedFacts(cvDefaults, facts);
+    const { error } = await supabase.from('cv_defaults')
+      .upsert({ user_id: userId, settings }, { onConflict: 'user_id' });
+    if (error) return error.message;
+    if (activeUserId.current === userId) setCVDefaults(settings);
     return '';
   };
 
@@ -458,6 +471,9 @@ const AppContent = () => {
         importCVData={importCVData}
         importPastedCV={importPastedCV}
         applyTailoredCV={applyTailoredCV}
+        masterProfile={cvDefaults}
+        userId={userId}
+        onSaveConfirmedFacts={saveConfirmedFacts}
         onStartNewCV={onStartNewCV}
         newCVDisabled={cloudLoading || Boolean(userId && !cvDefaults && !defaultsError)}
       />

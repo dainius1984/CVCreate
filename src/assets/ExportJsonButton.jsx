@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
 
-const ExportJsonButton = ({ data, fileName = 'cv_data.json' }) => {
+const ExportJsonButton = ({ data, fileName = 'cv_data.json', className = 'inline-flex items-center px-3 py-2 rounded-md text-sm font-medium bg-gray-700 text-white hover:bg-gray-800 focus:outline-none', icon = null }) => {
   const { t } = useLanguage();
   const handleExport = () => {
     try {
@@ -24,8 +24,9 @@ const ExportJsonButton = ({ data, fileName = 'cv_data.json' }) => {
     <button
       type="button"
       onClick={handleExport}
-      className="inline-flex items-center px-3 py-2 rounded-md text-sm font-medium bg-gray-700 text-white hover:bg-gray-800 focus:outline-none"
+      className={className}
     >
+      {icon}
       {t('exportJson')}
     </button>
   );

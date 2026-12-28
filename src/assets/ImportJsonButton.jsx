@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
 
-const ImportJsonButton = ({ onImport }) => {
+const ImportJsonButton = ({ onImport, className = 'inline-flex items-center px-3 py-2 rounded-md text-sm font-medium bg-gray-600 text-white hover:bg-gray-700 focus:outline-none', icon = null }) => {
   const { t } = useLanguage();
   const inputRef = useRef(null);
 
@@ -23,7 +23,7 @@ const ImportJsonButton = ({ onImport }) => {
   };
 
   return (
-    <div>
+    <div className="contents">
       <input
         ref={inputRef}
         type="file"
@@ -34,8 +34,9 @@ const ImportJsonButton = ({ onImport }) => {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex items-center px-3 py-2 rounded-md text-sm font-medium bg-gray-600 text-white hover:bg-gray-700 focus:outline-none"
+        className={className}
       >
+        {icon}
         {t('importJson')}
       </button>
     </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../contexts/LanguageContext.jsx';
 
-const SaveAsPdfButton = ({ onClick }) => {
+const SaveAsPdfButton = ({ onClick, className = 'mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-3 font-bold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:cursor-wait disabled:bg-emerald-700', icon = null }) => {
   const { t, language } = useLanguage();
   const [status, setStatus] = useState(null);
   const [download, setDownload] = useState(null);
@@ -68,9 +68,9 @@ const SaveAsPdfButton = ({ onClick }) => {
         onClick={exportPdf}
         disabled={generating}
         aria-busy={generating}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-3 font-bold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:cursor-wait disabled:bg-emerald-700"
+        className={className}
       >
-        {generating && spinner}
+        {generating ? spinner : icon}
         {generating ? messages.generating : t('saveAsPdf')}
       </button>
       {createPortal(

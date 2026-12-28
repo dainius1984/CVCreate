@@ -22,8 +22,8 @@ const CloudCVPanel = ({
 }) => {
   return (
     <div className="mb-6 p-4 rounded-xl border border-gray-200 bg-gray-50">
-      <h2 className="text-lg font-semibold text-gray-800 mb-1">My CV Library</h2>
-      <p className="text-xs text-gray-500 mb-2">Save role-specific versions and reopen them anytime.</p>
+      <h2 className="text-xl font-semibold text-gray-800 mb-1">My CV Library</h2>
+      <p className="text-sm text-gray-500 mb-3">Save role-specific versions and reopen them anytime.</p>
 
       {!user ? (
         <div className="space-y-2">
@@ -63,26 +63,28 @@ const CloudCVPanel = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onSaveCurrent}
-            disabled={cloudLoading || !selectedCVId}
-            className="px-3 py-2 rounded bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60"
-          >
-            Update current CV
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onSaveCurrent}
+              disabled={cloudLoading || !selectedCVId}
+              className="rounded-xl bg-emerald-600 px-4 py-3 text-base font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+            >
+              Update current CV
+            </button>
 
-          <button
-            type="button"
-            onClick={onSaveAsNew}
-            disabled={cloudLoading}
-            className="px-3 py-2 rounded bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60"
-          >
-            Save new CV version
-          </button>
+            <button
+              type="button"
+              onClick={onSaveAsNew}
+              disabled={cloudLoading}
+              className="rounded-xl bg-blue-600 px-4 py-3 text-base font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
+            >
+              Save new CV version
+            </button>
+          </div>
 
           <div>
-            <p className="text-sm font-medium text-gray-700 mb-2">Saved CVs</p>
+            <p className="text-base font-semibold text-gray-800 mb-2">Saved CVs ({savedCVs.length})</p>
             <span className="sr-only" role="status">
               {cloudAction === 'delete' && 'Deleting CV...'}
               {cloudAction === 'duplicate' && 'Duplicating CV...'}
@@ -105,12 +107,12 @@ const CloudCVPanel = ({
                         key={item.updated_at}
                         onClick={() => onLoadCV(item.id)}
                         data-changed={changedCV === item}
-                        className={`cv-library-card bg-white border rounded p-2 ${
+                        className={`cv-library-card mb-2 bg-white border rounded-xl p-4 shadow-sm ${
                           selectedCVId === item.id ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200'
                         } cursor-pointer hover:border-blue-300`}
                       >
                         <div className="min-w-0 mb-2">
-                          <p className="text-sm font-semibold text-gray-800 truncate">
+                          <p className="text-base font-semibold text-gray-900 truncate">
                             {item.position_name || item.title || 'Untitled CV'}
                           </p>
                           {item.job_url ? (
@@ -118,7 +120,7 @@ const CloudCVPanel = ({
                               href={item.job_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-xs text-blue-600 hover:underline block break-all"
+                              className="text-sm text-blue-600 hover:underline block break-all"
                             >
                               {item.job_url}
                             </a>
@@ -130,7 +132,7 @@ const CloudCVPanel = ({
                               </p>
                             ) : (
                               <p
-                                className="text-xs text-gray-600 mt-1 overflow-hidden"
+                                className="text-sm text-gray-600 mt-1 overflow-hidden"
                                 style={{
                                   display: '-webkit-box',
                                   WebkitLineClamp: 3,
@@ -143,7 +145,7 @@ const CloudCVPanel = ({
                           ) : (
                             <p className="text-xs text-gray-400 mt-1 italic">No job description saved.</p>
                           )}
-                          <p className="text-xs text-gray-500">
+                          <p className="mt-1 text-xs text-gray-500">
                             {new Date(item.updated_at || item.created_at).toLocaleString()}
                           </p>
                         </div>
@@ -155,7 +157,7 @@ const CloudCVPanel = ({
                               e.stopPropagation();
                               onLoadCV(item.id);
                             }}
-                            className="px-2 py-1 rounded bg-blue-100 text-blue-700 text-xs font-medium hover:bg-blue-200"
+                            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                           >
                             {selectedCVId === item.id ? 'Opened' : 'Open'}
                           </button>
@@ -166,7 +168,7 @@ const CloudCVPanel = ({
                               e.stopPropagation();
                               onDuplicateCV(item.id);
                             }}
-                            className="px-2 py-1 rounded bg-violet-100 text-violet-700 text-xs font-medium hover:bg-violet-200"
+                            className="rounded-lg bg-violet-100 px-4 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-200"
                           >
                             Duplicate
                           </button>
@@ -177,7 +179,7 @@ const CloudCVPanel = ({
                               e.stopPropagation();
                               onDeleteCV(item.id);
                             }}
-                            className="px-2 py-1 rounded bg-red-100 text-red-700 text-xs font-medium hover:bg-red-200"
+                            className="rounded-lg bg-red-100 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-200"
                           >
                             Delete
                           </button>

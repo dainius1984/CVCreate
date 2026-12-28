@@ -69,6 +69,19 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
     pageStack.replaceChildren();
     const pageBounds = [0, ...pageBreaks, source.scrollHeight];
 
+    // Each page shows a clipped clone of the whole CV. Hide the text that falls outside a
+    // page's window, so copying, printing, screen readers and text extraction see every line
+    // once instead of once per page.
+    const sourceTop = source.getBoundingClientRect().top;
+    const scaleY = source.offsetHeight / Math.max(1, source.getBoundingClientRect().height);
+    const textElements = [...source.querySelectorAll('*')].filter(element =>
+      [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()) || element.tagName === 'IMG');
+    const textElementIndex = new Map(textElements.map((element, index) => [element, index]));
+    const textRanges = textElements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return [(rect.top - sourceTop) * scaleY, (rect.bottom - sourceTop) * scaleY];
+    });
+
     for (let index = 0; index < pageBounds.length - 1; index++) {
       const sourceStart = pageBounds[index];
       const sourceEnd = pageBounds[index + 1];
@@ -98,6 +111,18 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
       clone.style.paddingBottom = '16px';
       clone.style.visibility = 'visible';
       clone.style.pointerEvents = 'auto';
+      const cloneElements = [clone, ...clone.querySelectorAll('*')];
+      [source, ...source.querySelectorAll('*')].forEach((element, elementIndex) => {
+        const rangeIndex = textElementIndex.get(element);
+        if (rangeIndex === undefined) return;
+        const [top, bottom] = textRanges[rangeIndex];
+        const visible = bottom > sourceStart + 1 && top < sourceStart + pageContentHeight - 1;
+        if (!visible) {
+          const target = cloneElements[elementIndex];
+          target.style.visibility = 'hidden';
+          target.setAttribute('aria-hidden', 'true');
+        }
+      });
       viewport.appendChild(clone);
       page.appendChild(viewport);
 
@@ -151,6 +176,14 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
       >
         <div ref={pageStackRef} className="cv-page-stack" aria-label={language === 'pl' ? 'Podgląd stron CV' : 'CV page preview'} />
         <div ref={contentRef} data-cv-content className="cv-content-flow cv-source-content" style={{ paddingBottom: '16px' }}>
+          {cvData.simulation && (
+            <p
+              data-section="simulation-notice"
+              style={{ order: -1, marginBottom: '8px', padding: '4px 8px', border: '1px solid #c026d3', borderRadius: '4px', color: '#86198f', fontSize: '11px', fontWeight: 700, textAlign: 'center', letterSpacing: '0.04em' }}
+            >
+              {language === 'pl' ? 'SYMULACJA: fikcyjna treść demonstracyjna, nie prawdziwe CV' : 'SIMULATION: fictional demonstration content, not a real CV'}
+            </p>
+          )}
           {/* Header */}
           <header
             data-section="header"

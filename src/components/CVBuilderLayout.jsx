@@ -7,6 +7,25 @@ import ImportJsonButton from '../assets/ImportJsonButton.jsx';
 import PasteCVImport from './PasteCVImport.jsx';
 import JobTailorCV from './JobTailorCV.jsx';
 
+// Small inline icons for the action bar (24x24 outline paths).
+const ICONS = {
+  sparkle: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z',
+  download: 'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14',
+  plus: 'M12 5v14M5 12h14',
+  folder: 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z',
+  clipboard: 'M9 4h6v3H9zM7 5H5v15h14V5h-2M9 12h6M9 16h4',
+  upload: 'M12 16V5m0 0l-4 4m4-4l4 4M5 20h14',
+  save: 'M12 5v10m0 0l-4-4m4 4l4-4M4 19h16',
+};
+const Icon = ({ name, className = 'h-5 w-5' }) => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className}`}>
+    <path d={ICONS[name]} />
+  </svg>
+);
+const bigAction = 'flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-base font-bold text-white shadow-md transition disabled:cursor-wait disabled:opacity-80';
+const tileAction = 'flex h-full w-full flex-col items-center justify-center gap-1 rounded-xl border border-gray-200 bg-white px-2 py-3 text-sm font-semibold text-gray-800 shadow-sm transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-800 disabled:cursor-not-allowed disabled:opacity-50';
+const openCVLibrary = () => window.dispatchEvent(new Event('cv:open-library'));
+
 const CVBuilderLayout = ({ 
   cvData, 
   selectedElement,
@@ -30,6 +49,9 @@ const CVBuilderLayout = ({
   importCVData,
   importPastedCV,
   applyTailoredCV,
+  masterProfile,
+  userId,
+  onSaveConfirmedFacts,
   onStartNewCV,
   newCVDisabled,
 }) => {
@@ -128,12 +150,39 @@ const CVBuilderLayout = ({
             </button>
           </div>
         </div>
-        <p className="text-gray-600 mb-6">{t('fillForm')}</p>
-        <div className="mb-5 flex flex-wrap gap-2">
-          <button type="button" onClick={onStartNewCV} disabled={newCVDisabled}
-            className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-            {language === 'pl' ? 'Nowe CV' : 'New CV'}
-          </button>
+        <p className="text-gray-600 mb-4">{t('fillForm')}</p>
+        <div
+          role="toolbar"
+          aria-label={language === 'pl' ? 'Akcje CV' : 'CV actions'}
+          className="sticky top-0 z-20 -mx-6 mb-6 border-y border-gray-200 bg-white/95 px-6 py-3 backdrop-blur lg:-mx-8 lg:px-8"
+        >
+          <div className="grid gap-2 sm:grid-cols-2">
+            <JobTailorCV
+              key={userId || 'anon'}
+              language={language}
+              cvData={cvData}
+              onApply={applyTailoredCV}
+              masterProfile={masterProfile}
+              userId={userId}
+              onSaveConfirmed={onSaveConfirmedFacts}
+              icon={<Icon name="sparkle" />}
+              triggerClassName={`${bigAction} bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700`}
+            />
+            <SaveAsPdfButton onClick={handlePdfExport} icon={<Icon name="download" />} className={`${bigAction} bg-emerald-600 hover:bg-emerald-700`} />
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <button type="button" onClick={onStartNewCV} disabled={newCVDisabled} className={tileAction}>
+              <Icon name="plus" />
+              {language === 'pl' ? 'Nowe CV' : 'New CV'}
+            </button>
+            <button type="button" onClick={openCVLibrary} className={tileAction}>
+              <Icon name="folder" />
+              {language === 'pl' ? 'Moje CV' : 'My CVs'}
+            </button>
+            <PasteCVImport language={language} onImport={importPastedCV} icon={<Icon name="clipboard" />} triggerClassName={tileAction} />
+            <ImportJsonButton onImport={importCVData} icon={<Icon name="upload" />} className={tileAction} />
+            <ExportJsonButton data={cvData} fileName={`${cvData.name.replace(/\s/g, '_') || 'cv'}_data.json`} icon={<Icon name="save" />} className={tileAction} />
+          </div>
         </div>
 
         <section className="mb-6 grid gap-4 border-b border-gray-200 pb-5" aria-label={language === 'pl' ? 'Wygląd i kolejność' : 'Appearance and order'}>
@@ -190,11 +239,7 @@ const CVBuilderLayout = ({
         </div>
         
         <div className="flex gap-3 flex-wrap">
-          <SaveAsPdfButton onClick={handlePdfExport} />
-          <ExportJsonButton data={cvData} fileName={`${cvData.name.replace(/\s/g, '_') || 'cv'}_data.json`} />
-          <ImportJsonButton onImport={importCVData} />
-          <PasteCVImport language={language} onImport={importPastedCV} />
-          <JobTailorCV language={language} cvData={cvData} onApply={applyTailoredCV} />
+          <SaveAsPdfButton onClick={handlePdfExport} icon={<Icon name="download" />} />
         </div>
       </div>
     </div>

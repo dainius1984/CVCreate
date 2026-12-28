@@ -307,7 +307,7 @@ const waitForAssets = async (content) => {
 
 export class CVPdfExporter {
   static async exportToPdf(cvElement, cvData, language = 'en') {
-    const fileName = `${String(cvData.name ?? '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
+    const fileName = `${cvData.simulation ? 'SIMULATION_' : ''}${String(cvData.name ?? '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '_') || 'CV'}_Resume.pdf`;
     const content = cvElement?.querySelector('[data-cv-content]') || cvElement;
     if (!content) throw new Error('CV preview not found');
 
@@ -413,7 +413,7 @@ export class CVPdfExporter {
     const name = String(cvData.name ?? '').trim();
     pdf.setProperties({
       title: name ? `${name} – CV` : 'CV',
-      subject: language === 'pl' ? 'Życiorys' : 'Curriculum Vitae',
+      subject: `${cvData.simulation ? 'SIMULATION (fictional) - ' : ''}${language === 'pl' ? 'Życiorys' : 'Curriculum Vitae'}`,
       author: name,
       creator: 'CV Builder',
     });

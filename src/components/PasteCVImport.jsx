@@ -57,7 +57,7 @@ const button = 'rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50';
 const primary = `${button} bg-blue-600 text-white hover:bg-blue-700`;
 const secondary = `${button} bg-gray-100 text-gray-800 hover:bg-gray-200`;
 
-const PasteCVImport = ({ language, onImport }) => {
+const PasteCVImport = ({ language, onImport, triggerClassName, icon = null }) => {
   const dialog = useRef(null);
   const headingId = useId();
   const [text, setText] = useState('');
@@ -78,7 +78,8 @@ const PasteCVImport = ({ language, onImport }) => {
 
   return (
     <>
-      <button type="button" className={primary} onClick={() => dialog.current.showModal()}>
+      <button type="button" className={triggerClassName || primary} onClick={() => dialog.current.showModal()}>
+        {icon}
         {labels.title}
       </button>
       <dialog
