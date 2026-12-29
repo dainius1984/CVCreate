@@ -470,7 +470,7 @@ const AppContent = () => {
         handlePdfExport={handlePdfExport}
         importCVData={importCVData}
         importPastedCV={importPastedCV}
-        applyTailoredCV={applyTailoredCV}
+        applyTailoredCV={(fields) => { setSelectedElement(null); applyTailoredCV(fields); }}
         masterProfile={cvDefaults}
         userId={userId}
         onSaveConfirmedFacts={saveConfirmedFacts}
