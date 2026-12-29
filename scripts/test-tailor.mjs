@@ -302,6 +302,24 @@ async function offline() {
     assert.equal(body.code, 'too_long');
   });
 
+  await test('a 400 from the API falls back to simpler request variants and reports the reason', async () => {
+    const reject = () => new (mock.default.APIError)(400, 'output_config.format: schema is too complex');
+    mock.queue.push({ agent: 'analyst', respond: reject }, { agent: 'analyst', respond: reject });
+    const before = mock.calls.length;
+    let { status, body } = await call({ stage: 'analyze', jobAd });
+    assert.equal(status, 200);
+    const tried = mock.calls.slice(before);
+    assert.deepEqual(tried.map(item => item.beta), [true, false, false]);
+    assert.ok(tried[1].body.output_config.format);
+    assert.ok(!tried[2].body.output_config.format);
+    assert.match(tried[2].body.system[0].text, /matches this JSON schema exactly/);
+    assert.match(body.meta.validationNotes.join(' '), /schema is too complex/);
+    mock.queue.push({ agent: 'analyst', respond: reject }, { agent: 'analyst', respond: reject }, { agent: 'analyst', respond: reject });
+    ({ status, body } = await call({ stage: 'analyze', jobAd }));
+    assert.equal(body.code, 'api_400');
+    assert.match(body.error, /schema is too complex/);
+  });
+
   await test('requests are validated: auth, unknown stage, bad JSON, missing context, oversized payload', async () => {
     let response = await edge.handle(new Request('http://local', { method: 'POST', body: '{}' }), async () => null);
     assert.equal(response.status, 401);

@@ -575,23 +575,31 @@ async function runAgent(agent: AgentName, system: string, schema: Schema, conten
   const started = Date.now();
   let lastError: StageError | null = null;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Request variants, tried in order when the API rejects a request with 400:
+  //   0 = structured output + server-side refusal fallback (beta), 1 = structured output only,
+  //   2 = JSON requested in the prompt (schema still enforced by validate() below).
+  let variant = supportsFallback(config.model) ? 0 : 1;
+  let generalRetries = 0;
+  for (let attempt = 0; attempt < 4; attempt++) {
     const elapsed = Date.now() - started;
     // Retry only when enough of the stage budget is left for a second call.
     if (attempt > 0 && elapsed > STAGE_BUDGET_MS * 0.45) break;
     if (attempt > 0) meta.retries++;
     try {
+      const useFormat = variant < 2;
+      const systemText = useFormat ? system
+        : `${system}\n\nReturn only one JSON object (no prose, no code fences) that matches this JSON schema exactly:\n${JSON.stringify(schema)}`;
       const request = {
         model: config.model,
         max_tokens: config.maxTokens,
-        system: [{ type: 'text', text: system }],
+        system: [{ type: 'text', text: systemText }],
         // Automatic prompt caching: reuses the system prompt and stable context across stages.
         cache_control: { type: 'ephemeral' },
-        output_config: { effort: config.effort, format: { type: 'json_schema', schema } },
+        output_config: useFormat ? { effort: config.effort, format: { type: 'json_schema', schema } } : { effort: config.effort },
         messages: [{ role: 'user', content }],
       };
       const options = { timeout: Math.max(10000, STAGE_BUDGET_MS - elapsed) };
-      const response = supportsFallback(config.model)
+      const response = variant === 0
         ? await client().beta.messages.create(
           { ...request, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } as never, options)
         : await client().messages.create(request as never, options);
@@ -609,7 +617,10 @@ async function runAgent(agent: AgentName, system: string, schema: Schema, conten
 
       let data: unknown;
       try {
-        data = JSON.parse(block.text);
+        const raw = block.text.trim();
+        const start = raw.indexOf('{');
+        const end = raw.lastIndexOf('}');
+        data = JSON.parse(start >= 0 && end > start ? raw.slice(start, end + 1) : raw);
       } catch {
         throw new StageError(502, 'invalid_json', 'The AI returned malformed data.', true);
       }
@@ -623,7 +634,7 @@ async function runAgent(agent: AgentName, system: string, schema: Schema, conten
     } catch (error) {
       if (error instanceof StageError) {
         lastError = error;
-        if (!error.retryable || error.code === 'too_long') break;
+        if (!error.retryable || error.code === 'too_long' || ++generalRetries > 1) break;
         continue;
       }
       if (error instanceof Anthropic.RateLimitError) {
@@ -636,15 +647,24 @@ async function runAgent(agent: AgentName, system: string, schema: Schema, conten
       }
       if (error instanceof Anthropic.APIConnectionError) {
         lastError = new StageError(502, 'connection', 'Could not reach the AI service.', true);
+        if (++generalRetries > 1) break;
         continue;
       }
       if (error instanceof Anthropic.APIError) {
         const status = error.status ?? 502;
         const retryable = status >= 500;
+        // The API's own explanation (no secrets in it); shown to the user and logged.
+        const detail = String(error.message || '').replace(/\s+/g, ' ').slice(0, 300);
+        console.error(JSON.stringify({ event: 'tailor_api_error', agent, model: config.model, variant, status, detail }));
+        if (status === 400 && variant < 2) {
+          meta.validationNotes.push(`Request variant ${variant} rejected (${detail}); retrying in compatibility mode.`);
+          variant++;
+          continue;
+        }
         lastError = new StageError(502, `api_${status}`,
-          status === 400 ? 'The AI service rejected the request (check the model configuration).' : `AI service error (${status}).`,
+          status === 400 ? `The AI service rejected the request: ${detail}` : `AI service error (${status}): ${detail}`,
           retryable);
-        if (retryable) continue;
+        if (retryable && ++generalRetries <= 1) continue;
         break;
       }
       throw error;
