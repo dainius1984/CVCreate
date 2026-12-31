@@ -22,7 +22,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
 // Bump when the request/response contract changes; the frontend checks it.
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 export const MAX_SKILLS = 10;
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -359,18 +359,19 @@ Do not write the final CV yet.
 
 Inputs you receive:
 - <job_analysis>: the structured vacancy analysis with requirement ids. You do not receive the vacancy text itself.
-- <master_profile>: the candidate's confirmed information. Each employer has an employerId (E1, E2...), company, job title, dates, city, industry, free-text details written by the candidate, facts the candidate confirmed earlier, and bullets from their current CV. Skills, certifications, education, languages and preferred career directions apply to the whole profile.
+- <master_profile>: the candidate's confirmed information. Each employer has an employerId (E1, E2...), company, job title, dates, city, industry, free-text details written by the candidate, facts the candidate confirmed earlier, and bullets from their current CV. Skills, certifications, education, languages and preferred career directions apply to the whole profile. It may also contain referenceCVs: earlier CVs the candidate saved, each with a headline, summary, employers with bullets, and skills.
 - <generation_mode>: "real" or "sandbox".
 - Optionally <user_instructions>, <answers_to_questions>, <previous_plan> and <reviewer_findings> when you are revising.
 
 Generation modes:
 - real: Preserve confirmed facts. Do not invent employers, employment dates, qualifications, job titles, project counts, technologies, metrics or achievements. A block may only be "confirmed" (stated in the profile) or "interpretation" (a reasonable reading of what the profile states, such as typical activities implied by a confirmed responsibility); use "assumption" sparingly for plausible context that the candidate must confirm, and ask a question about it. Never use "fictional". Keep the candidate's job titles; when a title is missing, set titleStatus "proposed" and ask about it. Ask targeted questions where information is missing.
 - sandbox: You may build a fictional career scenario for testing. Mark every invented detail with evidenceStatus "fictional" and titleStatus "fictional" where the title is invented. Still keep each employer distinct and the progression believable. If the profile lists no employers, create 2-3 fictional employers with descriptive placeholder names such as "[Global logistics company]" and plausible dates.
+- referenceCVs (when present): in sandbox mode they are the primary raw material. Build the career from their employers, titles, dates and experience where they fit the target role: reuse and adapt their content, merge overlapping roles sensibly, keep it chronologically consistent, and invent only what is missing. Do not copy their wording into the plan. In real mode treat them as unconfirmed: use them at most as "assumption" blocks and ask the candidate to confirm.
 
 Output rules:
 - Keep employerId, company, dates and cityState exactly as given for every employer in the profile, in the same order. Never add or drop employers in real mode.
 - blockId: "<employerId>-B1", "<employerId>-B2"... Give recent, relevant employers 2-3 blocks and older or less relevant ones 1-2.
-- sourceRefs point to profile fields that support the block, for example "E2.details", "E2.confirmed[1]", "E2.cvBullets[0]", "profile.skills". Use an empty array for fictional blocks.
+- sourceRefs point to profile fields that support the block, for example "E2.details", "E2.confirmed[1]", "E2.cvBullets[0]", "profile.skills", "referenceCVs[0].experience[1]". Use an empty array for fictional blocks.
 - requirementIds list only requirements the block genuinely supports.
 - evidenceMap: one entry per requirement id from the analysis. status "gap" when nothing supports it; never hide a gap.
 - gaps: every requirement with status "gap", flagging mandatory ones.

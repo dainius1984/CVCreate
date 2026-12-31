@@ -4,7 +4,7 @@ import { tailorCopy } from './tailor/tailorCopy.js';
 import {
   AnalysisView, Card, CVView, MetaLine, NotesBox, PlanView, PreferencesForm, ReviewView,
 } from './tailor/TailorViews.jsx';
-import {
+import { buildReferenceCVs, MAX_REFERENCE_CVS,
   DEFAULT_PREFERENCES, ENGINE_VERSION, MAX_AUTO_REVISIONS, STAGES, applyEdits, architectFindings, buildMasterProfile, candidateFacts,
   clearSession, confirmedFactsFromAnswers, defaultAcceptedEdits, loadSession, mergeRewrite, nextAfterReview,
   revisionFindings, saveSession, toEditorFields,
@@ -34,7 +34,8 @@ const newSession = () => ({
   sessionId: crypto.randomUUID(),
   stage: 'input',
   jobAd: '',
-  mode: 'real',
+  mode: 'sandbox',
+  sourceCVIds: [],
   profile: null,
   analysis: null,
   plan: null,
@@ -73,7 +74,7 @@ async function callStage(stage, payload, sessionId, signal, outdatedMessage) {
 
 const STAGE_TONE = { analysis: 'violet', architecture: 'blue', writing: 'gray', review: 'emerald', final: 'gray' };
 
-export default function JobTailorCV({ language, cvData, onApply, masterProfile, userId, onSaveConfirmed, triggerClassName, icon = null }) {
+export default function JobTailorCV({ language, cvData, onApply, masterProfile, userId, onSaveConfirmed, triggerClassName, icon = null, savedCVs = [] }) {
   const labels = tailorCopy[language] || tailorCopy.en;
   const dialog = useRef(null);
   const headingId = useId();
@@ -169,6 +170,12 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
   const analyse = (instructions = '') => run('analyze', async ({ signal, isCurrent }) => {
     const current = sessionRef.current;
     const profile = buildMasterProfile(masterProfile || {}, cvData);
+    const ids = (current.sourceCVIds || []).slice(0, MAX_REFERENCE_CVS);
+    if (ids.length) {
+      const { data: rows, error: loadError } = await supabase.from('cvs').select('id, title, position_name, cv_data').in('id', ids);
+      if (loadError) throw new StageFailure(labels.sourceLoadFailed, true);
+      profile.referenceCVs = buildReferenceCVs(ids.map(id => rows.find(row => row.id === id)).filter(Boolean));
+    }
     const { data, meta } = await callStage('analyze', { jobAd: current.jobAd, instructions }, current.sessionId, signal, labels.outdatedFunction);
     if (!isCurrent()) return;
     recordMeta('analyze', meta);
@@ -342,25 +349,36 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
 
             {s.stage === 'input' && (
               <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (canStart) analyse(); }}>
-                <fieldset className="grid gap-2 sm:grid-cols-2" disabled={busy}>
-                  <legend className="mb-1 text-sm font-medium">{labels.mode}</legend>
-                  {[['real', labels.modeReal, labels.modeRealHint], ['sandbox', labels.modeSandbox, labels.modeSandboxHint]].map(([value, title, hint]) => (
-                    <label key={value} className={`cursor-pointer rounded-lg border p-3 ${s.mode === value ? (value === 'sandbox' ? 'border-fuchsia-400 bg-fuchsia-50' : 'border-blue-400 bg-blue-50') : 'border-gray-200'}`}>
-                      <input type="radio" name="tailor-mode" value={value} checked={s.mode === value} onChange={() => update({ mode: value })} className="mr-2 accent-blue-600" />
-                      <span className="font-semibold">{title}</span>
-                      <span className="mt-1 block text-xs text-gray-600">{hint}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                <p className={previewProfile.employers.length ? 'text-gray-600' : 'text-amber-800'}>
-                  {labels.profileSummary(previewProfile.employers.length)}
-                  {!previewProfile.employers.length && s.mode === 'real' && ` ${labels.profileEmptyReal}`}
-                </p>
+                <p className="text-gray-600">{labels.profileSummary(previewProfile.employers.length)}</p>
                 <label className="block text-sm font-medium">
                   {labels.jobAd}
                   <textarea value={s.jobAd} onChange={event => update({ jobAd: event.target.value })} rows={10} maxLength={20000} disabled={busy}
                     className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm" />
                 </label>
+                <fieldset className="rounded-lg border border-gray-200 p-3" disabled={busy}>
+                  <legend className="px-1 text-sm font-medium">{labels.sourceCVs}</legend>
+                  <p className="mb-2 text-xs text-gray-600">{labels.sourceCVsHint(MAX_REFERENCE_CVS)}</p>
+                  {savedCVs.length === 0 ? (
+                    <p className="text-xs text-gray-500">{labels.sourceCVsEmpty}</p>
+                  ) : (
+                    <ul className="max-h-48 space-y-1 overflow-y-auto">
+                      {savedCVs.map(item => {
+                        const selected = (s.sourceCVIds || []).includes(item.id);
+                        const full = !selected && (s.sourceCVIds || []).length >= MAX_REFERENCE_CVS;
+                        return (
+                          <li key={item.id}>
+                            <label className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 ${selected ? 'bg-blue-50' : 'hover:bg-gray-50'} ${full ? 'cursor-not-allowed opacity-50' : ''}`}>
+                              <input type="checkbox" className="accent-blue-600" checked={selected} disabled={full}
+                                onChange={() => update({ sourceCVIds: selected ? s.sourceCVIds.filter(id => id !== item.id) : [...(s.sourceCVIds || []), item.id] })} />
+                              <span className="flex-1 truncate">{item.position_name || item.title || labels.untitledCV}</span>
+                              <span className="text-xs text-gray-500">{new Date(item.updated_at || item.created_at).toLocaleDateString()}</span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </fieldset>
                 <div className="rounded-lg border border-gray-200">
                   <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left font-medium" aria-expanded={showPreferences}
                     onClick={() => setShowPreferences(open => !open)}>

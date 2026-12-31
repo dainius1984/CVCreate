@@ -2,7 +2,7 @@
 
 export const MAX_AUTO_REVISIONS = 2;
 // Must match ENGINE_VERSION in supabase/functions/tailor-cv/index.ts.
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 export const MAX_SKILLS = 10;
 export const STAGES = ['analysis', 'architecture', 'writing', 'review', 'final'];
 
@@ -54,6 +54,30 @@ export function buildMasterProfile(settings = {}, cvData = {}) {
     languages: clean(settings.languages) || cvLanguages,
     careerDirections: clean(settings.careerDirections),
   };
+}
+
+// Saved CVs the user picked as raw material (sandbox). Compact, so the request stays small.
+export const MAX_REFERENCE_CVS = 5;
+export function buildReferenceCVs(rows = []) {
+  return rows.slice(0, MAX_REFERENCE_CVS).map((row) => {
+    const data = row.cv_data || {};
+    return {
+      label: clean(row.position_name || row.title).slice(0, 120),
+      headline: clean(data.title).slice(0, 160),
+      summary: clean(data.summary).slice(0, 1200),
+      experience: (data.experience || [])
+        .filter(job => clean(job.company) && !isPlaceholder(job.company))
+        .slice(0, 8)
+        .map(job => ({
+          company: clean(job.company).slice(0, 120),
+          jobTitle: clean(job.jobTitle).slice(0, 200),
+          dates: clean(job.dates).slice(0, 60),
+          cityState: clean(job.cityState).slice(0, 80),
+          bullets: (job.responsibilities || []).map(clean).filter(Boolean).slice(0, 12).map(item => item.slice(0, 400)),
+        })),
+      skills: [data.skills?.technical, data.skills?.soft].map(clean).filter(Boolean).join(', ').slice(0, 1000),
+    };
+  });
 }
 
 export const candidateFacts = (profile) => ({

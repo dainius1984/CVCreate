@@ -448,6 +448,7 @@ const AppContent = () => {
         onSubmit={handleModalSubmit}
       />
       <CVBuilderLayout
+        savedCVs={savedCVs}
         cvData={cvData}
         selectedElement={selectedElement}
         onSelectElement={setSelectedElement}

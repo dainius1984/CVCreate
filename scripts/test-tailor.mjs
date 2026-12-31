@@ -404,6 +404,28 @@ async function offline() {
     assert.deepEqual(summary.experience, before.experience);
   });
 
+  await test('saved CVs become compact reference material, capped at five', () => {
+    const row = (n) => ({
+      id: `cv${n}`, title: `CV ${n}`, position_name: n === 0 ? 'Cloud Architect' : '',
+      cv_data: {
+        title: 'Infrastructure Engineer', summary: 'Summary text.',
+        experience: [
+          { company: 'PPG', jobTitle: 'Engineer', dates: 'Jun 2022 – Present', cityState: 'Wrocław', responsibilities: ['Built landing zones.', '', 'x'.repeat(900)] },
+          { company: '[Company Name]', jobTitle: '[Job Title]', responsibilities: ['placeholder'] },
+        ],
+        skills: { technical: 'Azure, Terraform', soft: 'Mentoring' },
+      },
+    });
+    const refs = logic.buildReferenceCVs([0, 1, 2, 3, 4, 5, 6].map(row));
+    assert.equal(refs.length, logic.MAX_REFERENCE_CVS);
+    assert.equal(refs[0].label, 'Cloud Architect');
+    assert.equal(refs[1].label, 'CV 1');
+    assert.equal(refs[0].experience.length, 1, 'placeholder employers are dropped');
+    assert.deepEqual(refs[0].experience[0].bullets.slice(0, 1), ['Built landing zones.']);
+    assert.equal(refs[0].experience[0].bullets[1].length, 400);
+    assert.equal(refs[0].skills, 'Azure, Terraform, Mentoring');
+  });
+
   await test('only accepted reviewer edits are applied', () => {
     const edits = [
       { editId: 'A', original: 'Built the order API.', revised: 'Built and ran the order API.', severity: 'minor' },

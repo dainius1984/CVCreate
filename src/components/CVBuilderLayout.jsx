@@ -50,6 +50,7 @@ const CVBuilderLayout = ({
   importPastedCV,
   applyTailoredCV,
   masterProfile,
+  savedCVs = [],
   userId,
   onSaveConfirmedFacts,
   onStartNewCV,
@@ -163,6 +164,7 @@ const CVBuilderLayout = ({
               cvData={cvData}
               onApply={applyTailoredCV}
               masterProfile={masterProfile}
+              savedCVs={savedCVs}
               userId={userId}
               onSaveConfirmed={onSaveConfirmedFacts}
               icon={<Icon name="sparkle" />}
