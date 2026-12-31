@@ -176,14 +176,6 @@ const CVPreview = ({ cvData, cvRef, onSelectElement, selectedElement, sectionOrd
       >
         <div ref={pageStackRef} className="cv-page-stack" aria-label={language === 'pl' ? 'Podgląd stron CV' : 'CV page preview'} />
         <div ref={contentRef} data-cv-content className="cv-content-flow cv-source-content" style={{ paddingBottom: '16px' }}>
-          {cvData.simulation && (
-            <p
-              data-section="simulation-notice"
-              style={{ order: -1, marginBottom: '8px', padding: '4px 8px', border: '1px solid #c026d3', borderRadius: '4px', color: '#86198f', fontSize: '11px', fontWeight: 700, textAlign: 'center', letterSpacing: '0.04em' }}
-            >
-              {language === 'pl' ? 'SYMULACJA: fikcyjna treść demonstracyjna, nie prawdziwe CV' : 'SIMULATION: fictional demonstration content, not a real CV'}
-            </p>
-          )}
           {/* Header */}
           <header
             data-section="header"
