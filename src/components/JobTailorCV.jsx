@@ -4,7 +4,7 @@ import { tailorCopy } from './tailor/tailorCopy.js';
 import {
   AnalysisView, Card, CVView, MetaLine, NotesBox, PlanView, PreferencesForm, ReviewView,
 } from './tailor/TailorViews.jsx';
-import { buildReferenceCVs, MAX_REFERENCE_CVS,
+import { buildReferenceCVs, MAX_REFERENCE_CVS, rankSavedCVs, suggestSavedCVs,
   DEFAULT_PREFERENCES, ENGINE_VERSION, MAX_AUTO_REVISIONS, STAGES, applyEdits, architectFindings, buildMasterProfile, candidateFacts,
   clearSession, confirmedFactsFromAnswers, defaultAcceptedEdits, loadSession, mergeRewrite, nextAfterReview,
   revisionFindings, saveSession, toEditorFields,
@@ -36,6 +36,7 @@ const newSession = () => ({
   jobAd: '',
   mode: 'sandbox',
   sourceCVIds: [],
+  sourceManual: false,
   profile: null,
   analysis: null,
   plan: null,
@@ -87,6 +88,7 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
   const [running, setRunning] = useState(null);
   const [error, setError] = useState(null);
   const [savedNotice, setSavedNotice] = useState('');
+  const [library, setLibrary] = useState(null);
   const sessionRef = useRef(session);
   const runToken = useRef(0);
   const abortRef = useRef(null);
@@ -270,8 +272,37 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
     update({ finalCV: cv, stage: 'final' });
   };
 
-  const apply = () => {
-    onApply(toEditorFields(s.finalCV, s.mode));
+  const libraryItems = library || savedCVs;
+  const ranking = s.stage === 'input' ? rankSavedCVs(s.jobAd, libraryItems) : [];
+  const scoreOf = (id) => ranking.find(item => item.id === id)?.score || 0;
+  const suggestedIds = s.stage === 'input' ? suggestSavedCVs(s.jobAd, libraryItems) : [];
+  const toggleSource = (id) => update(previous => {
+    const ids = previous.sourceCVIds || [];
+    return { sourceManual: true, sourceCVIds: ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id] };
+  });
+
+  // Saved CVs with their technical skills and job ads, for the picker and the suggestions.
+  const loadLibrary = async () => {
+    if (!supabase || !userId) return;
+    const { data, error: loadError } = await supabase.from('cvs')
+      .select('id, title, position_name, job_description, updated_at, created_at, technical:cv_data->skills->>technical, headline:cv_data->>title')
+      .eq('user_id', userId).order('updated_at', { ascending: false });
+    if (!loadError && data) setLibrary(data);
+  };
+
+  const suggestionKey = suggestedIds.join(',');
+  useEffect(() => {
+    if (s.stage !== 'input' || s.sourceManual) return undefined;
+    const timer = setTimeout(() => {
+      const ids = suggestionKey ? suggestionKey.split(',') : [];
+      if (ids.join(',') !== (sessionRef.current.sourceCVIds || []).join(',')) update({ sourceCVIds: ids });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [suggestionKey, s.stage, s.sourceManual]);
+
+  const apply = (saveToLibrary = false) => {
+    const saveMeta = saveToLibrary ? { positionName: s.analysis?.targetRole || '', jobUrl: '', jobDescription: s.jobAd } : null;
+    onApply(toEditorFields(s.finalCV, s.mode), saveMeta);
     if (storage) clearSession(storage, userId);
     update(newSession());
     dialog.current.close();
@@ -299,7 +330,7 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
 
   return (
     <>
-      <button type="button" className={triggerClassName || primary} onClick={() => dialog.current.showModal()}>{icon}{labels.open}</button>
+      <button type="button" className={triggerClassName || primary} onClick={() => { loadLibrary(); dialog.current.showModal(); }}>{icon}{labels.open}</button>
       <dialog
         ref={dialog}
         aria-labelledby={headingId}
@@ -358,20 +389,33 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
                 <fieldset className="rounded-lg border border-gray-200 p-3" disabled={busy}>
                   <legend className="px-1 text-sm font-medium">{labels.sourceCVs}</legend>
                   <p className="mb-2 text-xs text-gray-600">{labels.sourceCVsHint(MAX_REFERENCE_CVS)}</p>
-                  {savedCVs.length === 0 ? (
+                  {suggestedIds.length > 0 && (
+                    <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-sky-800">
+                      {!s.sourceManual ? labels.sourceAuto : (
+                        <button type="button" className="font-medium underline" onClick={() => update({ sourceManual: false, sourceCVIds: suggestedIds })}>{labels.sourceReset}</button>
+                      )}
+                    </p>
+                  )}
+                  {libraryItems.length === 0 ? (
                     <p className="text-xs text-gray-500">{labels.sourceCVsEmpty}</p>
                   ) : (
-                    <ul className="max-h-48 space-y-1 overflow-y-auto">
-                      {savedCVs.map(item => {
+                    <ul className="max-h-72 space-y-1 overflow-y-auto">
+                      {[...libraryItems].sort((a, b) => scoreOf(b.id) - scoreOf(a.id)).map(item => {
                         const selected = (s.sourceCVIds || []).includes(item.id);
                         const full = !selected && (s.sourceCVIds || []).length >= MAX_REFERENCE_CVS;
                         return (
                           <li key={item.id}>
-                            <label className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 ${selected ? 'bg-blue-50' : 'hover:bg-gray-50'} ${full ? 'cursor-not-allowed opacity-50' : ''}`}>
-                              <input type="checkbox" className="accent-blue-600" checked={selected} disabled={full}
-                                onChange={() => update({ sourceCVIds: selected ? s.sourceCVIds.filter(id => id !== item.id) : [...(s.sourceCVIds || []), item.id] })} />
-                              <span className="flex-1 truncate">{item.position_name || item.title || labels.untitledCV}</span>
-                              <span className="text-xs text-gray-500">{new Date(item.updated_at || item.created_at).toLocaleDateString()}</span>
+                            <label className={`flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 ${selected ? 'bg-blue-50' : 'hover:bg-gray-50'} ${full ? 'cursor-not-allowed opacity-50' : ''}`}>
+                              <input type="checkbox" className="mt-1 accent-blue-600" checked={selected} disabled={full} onChange={() => toggleSource(item.id)} />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-2">
+                                  <span className="truncate font-medium">{item.position_name || item.title || labels.untitledCV}</span>
+                                  {suggestedIds.includes(item.id) && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">★ {labels.suggested}</span>}
+                                  {scoreOf(item.id) > 0 && <span className="text-[11px] text-gray-500">{labels.match(scoreOf(item.id))}</span>}
+                                </span>
+                                {item.technical && <span className="mt-0.5 block truncate text-xs text-gray-500" title={item.technical}>{item.technical}</span>}
+                              </span>
+                              <span className="shrink-0 text-xs text-gray-500">{new Date(item.updated_at || item.created_at).toLocaleDateString()}</span>
                             </label>
                           </li>
                         );
@@ -419,6 +463,7 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
                     disabled={busy}
                     onAnswer={(questionId, value) => update(previous => ({ answers: { ...previous.answers, [questionId]: value } }))}
                     onPlanChange={plan => update({ plan, cv: null, review: null, finalCV: null })}
+                    referenceCVs={s.profile?.referenceCVs || []}
                   />
                   <MetaLine meta={s.metas.architect} labels={labels} />
                 </Card>
@@ -488,7 +533,8 @@ export default function JobTailorCV({ language, cvData, onApply, masterProfile, 
                 <p className="text-gray-600">{labels.applyNotice}</p>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" className={secondary} onClick={() => goTo('review')}>← {labels.back}</button>
-                  <button type="button" className={`${button} bg-emerald-600 text-white shadow-sm hover:bg-emerald-700`} onClick={apply}>✓ {labels.apply}</button>
+                  <button type="button" className={secondary} onClick={() => apply(false)}>✓ {labels.apply}</button>
+                  {userId && <button type="button" className={`${button} bg-emerald-600 text-white shadow-sm hover:bg-emerald-700`} onClick={() => apply(true)}>💾 {labels.applyAndSave}</button>}
                 </div>
               </>
             )}

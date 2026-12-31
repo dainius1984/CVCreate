@@ -1,4 +1,5 @@
 // Presentational pieces of the CV tailoring dialog.
+import { blockSources } from './tailorLogic.js';
 
 const fieldLabel = 'text-xs font-semibold uppercase tracking-wide text-gray-500';
 const inputClass = 'mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm';
@@ -150,7 +151,7 @@ export function AnalysisView({ analysis, labels }) {
 // Stage 2: career architecture (editable)
 // ------------------------------------------------------------------------------------------------
 
-export function PlanView({ plan, labels, mode, answers, onAnswer, onPlanChange, disabled }) {
+export function PlanView({ plan, labels, mode, answers, onAnswer, onPlanChange, disabled, referenceCVs = [] }) {
   const updateBlock = (employerId, blockId, patch) => onPlanChange({
     ...plan,
     employers: plan.employers.map(employer => employer.employerId !== employerId ? employer : {
@@ -199,6 +200,9 @@ export function PlanView({ plan, labels, mode, answers, onAnswer, onPlanChange, 
                   <p className="font-medium">{block.projectType || labels.block} <span className="font-mono text-xs text-gray-400">{block.blockId}</span></p>
                   <div className="flex flex-wrap gap-1">
                     <Pill className={EVIDENCE_STYLE[block.evidenceStatus]}>{labels.evidence[block.evidenceStatus]}</Pill>
+                    {referenceCVs.length > 0 && (blockSources(block, referenceCVs).length
+                      ? blockSources(block, referenceCVs).map(name => <Pill key={name} className="bg-sky-100 text-sky-800">📄 {labels.sourceFrom(name)}</Pill>)
+                      : <Pill className="bg-gray-100 text-gray-600">✎ {labels.sourceNew}</Pill>)}
                     <Pill>{labels.ownership}: {block.ownership}</Pill>
                     <Pill>{block.confidence}</Pill>
                   </div>

@@ -371,7 +371,7 @@ Generation modes:
 Output rules:
 - Keep employerId, company, dates and cityState exactly as given for every employer in the profile, in the same order. Never add or drop employers in real mode.
 - blockId: "<employerId>-B1", "<employerId>-B2"... Give recent, relevant employers 2-3 blocks and older or less relevant ones 1-2.
-- sourceRefs point to profile fields that support the block, for example "E2.details", "E2.confirmed[1]", "E2.cvBullets[0]", "profile.skills", "referenceCVs[0].experience[1]". Use an empty array for fictional blocks.
+- sourceRefs point to profile fields that support the block, for example "E2.details", "E2.confirmed[1]", "E2.cvBullets[0]", "profile.skills", "referenceCVs[0].experience[1]". Blocks adapted from a reference CV cite it even in sandbox mode; use an empty array only for blocks invented from scratch.
 - requirementIds list only requirements the block genuinely supports.
 - evidenceMap: one entry per requirement id from the analysis. status "gap" when nothing supports it; never hide a gap.
 - gaps: every requirement with status "gap", flagging mandatory ones.

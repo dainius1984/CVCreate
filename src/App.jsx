@@ -31,6 +31,7 @@ const AppContent = () => {
   const [changedCV, setChangedCV] = useState(null);
   const [cloudError, setCloudError] = useState('');
   const [savedCVs, setSavedCVs] = useState([]);
+  const [pendingTailoredSave, setPendingTailoredSave] = useState(null);
   const [selectedCloudCVId, setSelectedCloudCVId] = useState(null);
   const [guestMode, setGuestMode] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -324,6 +325,14 @@ const AppContent = () => {
     showSavedCV(data);
   };
 
+  // "Apply and save" from the tailoring dialog: save once the editor holds the applied CV.
+  useEffect(() => {
+    if (!pendingTailoredSave) return;
+    setPendingTailoredSave(null);
+    saveAsNewCloudCVWithMeta(pendingTailoredSave);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTailoredSave, cvData]);
+
   const onLoadCloudCV = async (cvId) => {
     if (!supabase || !authUser || cloudLoading) return;
     setCloudAction('open');
@@ -471,7 +480,7 @@ const AppContent = () => {
         handlePdfExport={handlePdfExport}
         importCVData={importCVData}
         importPastedCV={importPastedCV}
-        applyTailoredCV={(fields) => { setSelectedElement(null); applyTailoredCV(fields); }}
+        applyTailoredCV={(fields, saveMeta) => { setSelectedElement(null); applyTailoredCV(fields); if (saveMeta) setPendingTailoredSave(saveMeta); }}
         masterProfile={cvDefaults}
         userId={userId}
         onSaveConfirmedFacts={saveConfirmedFacts}

@@ -80,6 +80,54 @@ export function buildReferenceCVs(rows = []) {
   });
 }
 
+// ---- Matching saved CVs to a job ad (local, no AI) -------------------------------------------
+const STOPWORDS = new Set((
+  'a an and are as at be by for from has have in is it its of on or our the to we with you your will who what ' +
+  'this that their they them role team work working experience years year strong good very knowledge skills ' +
+  'ability looking join company position job candidate including within across new more other such also ' +
+  'i oraz w na z do i lub dla jest są się nie to od po przy jako ich nasz nasza naszym będzie mile widziane ' +
+  'und der die das mit für von zu im ist sind wir sie ein eine'
+).split(/\s+/));
+const normalise = (value) => String(value ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+const tokensOf = (value) => normalise(value).split(/[^a-z0-9+#.]+/).map(token => token.replace(/^\.+|\.+$/g, ''))
+  .filter(token => token.length >= 2 && !STOPWORDS.has(token));
+const skillsOf = (value) => String(value ?? '').split(/[,;\n•]+/).map(item => item.trim()).filter(Boolean);
+
+// Scores each saved CV 0..1 against the ad: title (50%), technical skills found in the ad (30%),
+// and overlap with the job ad saved alongside the CV (20%).
+export function rankSavedCVs(jobAd, cvs = []) {
+  const adTokens = new Set(tokensOf(jobAd));
+  const adText = ` ${tokensOf(jobAd).join(' ')} `;
+  if (adTokens.size < 3) return [];
+  return cvs.map((cv) => {
+    const titleTokens = [...new Set(tokensOf(`${cv.position_name || ''} ${cv.title || ''} ${cv.headline || ''}`))];
+    const title = titleTokens.length ? titleTokens.filter(token => adTokens.has(token)).length / titleTokens.length : 0;
+    const skills = skillsOf(cv.technical);
+    const skillHits = skills.filter(skill => {
+      const phrase = tokensOf(skill).join(' ');
+      return phrase && adText.includes(` ${phrase} `);
+    }).length;
+    const skill = skills.length ? Math.min(1, skillHits / Math.min(skills.length, 6)) : 0;
+    const descTokens = new Set(tokensOf(cv.job_description));
+    const shared = [...descTokens].filter(token => adTokens.has(token)).length;
+    const description = descTokens.size ? Math.min(1, shared / Math.min(descTokens.size, adTokens.size, 60)) : null;
+    const score = description === null ? title * 0.6 + skill * 0.4 : title * 0.5 + skill * 0.3 + description * 0.2;
+    return { id: cv.id, score: Math.round(score * 100) / 100 };
+  }).sort((a, b) => b.score - a.score);
+}
+
+export function suggestSavedCVs(jobAd, cvs = [], max = 3) {
+  const ranked = rankSavedCVs(jobAd, cvs);
+  const best = ranked[0]?.score || 0;
+  return ranked.filter(item => item.score >= 0.25 && item.score >= best * 0.6).slice(0, max).map(item => item.id);
+}
+
+// Which saved CVs a plan block was built from, using its sourceRefs ("referenceCVs[1].experience[0]").
+export function blockSources(block, referenceCVs = []) {
+  const indexes = new Set((block?.sourceRefs || []).map(ref => /^referenceCVs\[(\d+)\]/.exec(ref)?.[1]).filter(Boolean).map(Number));
+  return [...indexes].map(index => referenceCVs[index]?.label).filter(Boolean);
+}
+
 export const candidateFacts = (profile) => ({
   languages: profile.languages || '',
   certifications: profile.certifications || '',

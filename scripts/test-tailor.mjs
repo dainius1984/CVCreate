@@ -426,6 +426,33 @@ async function offline() {
     assert.equal(refs[0].skills, 'Azure, Terraform, Mentoring');
   });
 
+  await test('saved CVs are ranked against the job ad and the best ones are suggested', () => {
+    const library = [
+      { id: 'fi', position_name: 'SAP FI Consultant', technical: 'SAP FI, SAP S/4HANA, General Ledger, Asset Accounting', job_description: 'SAP FI consultant for S/4HANA finance rollout, general ledger and accounts payable.' },
+      { id: 'sap', position_name: 'SAP Consultant', technical: 'SAP SD, SAP MM, S/4HANA', job_description: '' },
+      { id: 'dev', position_name: 'Senior FullStack Developer', technical: 'React, Node.js, TypeScript, PostgreSQL', job_description: 'Build React and Node.js services.' },
+      { id: 'erp', position_name: 'ERP Consultant', technical: 'Microsoft Dynamics, ERP implementation', job_description: '' },
+    ];
+    const ad = 'We are hiring a Senior SAP FI Consultant to support our S/4HANA finance transformation: General Ledger, Asset Accounting, accounts payable and month-end close. English required.';
+    const ranked = logic.rankSavedCVs(ad, library);
+    assert.equal(ranked[0].id, 'fi');
+    assert.ok(ranked.find(item => item.id === 'dev').score < ranked.find(item => item.id === 'sap').score);
+    const suggested = logic.suggestSavedCVs(ad, library);
+    assert.ok(suggested.includes('fi'));
+    assert.ok(!suggested.includes('dev'));
+    assert.ok(suggested.length <= 3);
+    assert.deepEqual(logic.suggestSavedCVs('short', library), [], 'no suggestions without a real ad');
+    const devAd = 'Senior Fullstack Developer, React and TypeScript front end, Node.js APIs, PostgreSQL.';
+    assert.equal(logic.suggestSavedCVs(devAd, library)[0], 'dev');
+  });
+
+  await test('plan blocks show which saved CVs they came from', () => {
+    const refs = [{ label: 'SAP FI Consultant' }, { label: 'ERP Consultant' }];
+    assert.deepEqual(logic.blockSources({ sourceRefs: ['referenceCVs[1].experience[0]', 'referenceCVs[1].skills', 'E1.details'] }, refs), ['ERP Consultant']);
+    assert.deepEqual(logic.blockSources({ sourceRefs: [] }, refs), []);
+    assert.deepEqual(logic.blockSources({ sourceRefs: ['referenceCVs[7].x'] }, refs), []);
+  });
+
   await test('only accepted reviewer edits are applied', () => {
     const edits = [
       { editId: 'A', original: 'Built the order API.', revised: 'Built and ran the order API.', severity: 'minor' },
